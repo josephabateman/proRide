@@ -8,7 +8,8 @@ import { useFreewheelerzBody, FwFooter, BrushStroke } from "./FwLayout";
 import { inline } from "./richText";
 
 const fw = content.freewheelerz;
-const email = content.contact.email;
+// Parents' questions go to the Freewheelerz address set in /admin, not the schools inbox.
+const email = fw.parentsEmail || content.contact.email;
 
 // One setting in /admin switches the main button:
 //   "interest" -> "Register your interest", linking to the Google Form

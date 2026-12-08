@@ -48,7 +48,7 @@ export function FwFooter() {
           <span aria-hidden="true"> · </span>
           <Link to="/freewheelerz/privacy">Privacy notice</Link>
           <span aria-hidden="true"> · </span>
-          <a href={`mailto:${content.contact.email}`}>{content.contact.email}</a>
+          <a href={`mailto:${fw.parentsEmail || content.contact.email}`}>{fw.parentsEmail || content.contact.email}</a>
           <span aria-hidden="true"> · </span>
           <a href="/">proridecoaching.co.uk</a>
         </p>
