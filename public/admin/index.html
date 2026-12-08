@@ -169,7 +169,7 @@ function setPath(obj, path, val){
 const SECTION_LABELS = {
   contact:"Contact details", home:"Home page", services:"Services",
   aboutProRide:"About Pro Ride page", aboutPhil:"About Phil page", faq:"FAQ page",
-  contactPage:"Contact page", jobs:"Jobs page", cpdEquipment:"CPD & Equipment page", footer:"Footer", settings:"Settings",
+  contactPage:"Contact page", jobs:"Jobs page", cpdEquipment:"CPD & Equipment page", freewheelerz:"Freewheelerz page", footer:"Footer", settings:"Settings",
 };
 const KEY_LABELS = {
   phone:"Phone", email:"Email", facebook:"Facebook URL", x:"X (Twitter) URL",
@@ -187,6 +187,14 @@ const KEY_LABELS = {
   sourceText:"Source line", sourceUrl:"Source link", packagesHeading:"Packages heading", packages:"Packages", price:"Price", priceNote:"Under price (e.g. including VAT)", badge:"Tagline", items:"Included items",
   stepsHeading:"“How it works” heading", steps:"Steps", takeawayHeading:"Takeaways heading", takeaways:"Takeaways", equipmentHeading:"Equipment heading", equipmentText:"Equipment text",
   testimonialsHeading:"Testimonials heading", testimonials:"Testimonials", quote:"Quote", who:"Name and school", faqHeading:"Questions heading", faqs:"Questions",
+  buttonMode:"Main button: type interest (Register your interest) or book (Book now)", interestFormLink:"Register-your-interest form link (Google Form). Blank = button opens an email",
+  interestButton:"“Register your interest” button text", bookButton:"“Book now” button text", bookingLink:"Booking form address",
+  tagline:"Line under the title", strapline:"Green panel text", clubs:"Clubs", venue:"Venue", address:"Address", day:"Day", dates:"Dates",
+  whoCanCome:"Who can come", sessions:"Sessions", time:"Time", ages:"Ages", places:"Places", siblingPrice:"Brothers and sisters price",
+  sessionNotes:"Notes under the prices", trustHeading:"“Why trust us” heading", trustPoints:"“Why trust us” points",
+  wearHeading:"“What to wear” heading", wearText:"What to wear", questionsHeading:"Questions heading",
+  questions:"Questions (a question only shows on the page once it has an answer)", footerLine:"Footer line",
+  privacyHeading:"Privacy notice heading", privacyUpdated:"Privacy notice date line", privacyBody:"Privacy notice text",
   cloudflareAnalyticsToken:"Cloudflare Web Analytics token (leave blank to turn analytics off)",
 };
 function prettify(k){
@@ -205,6 +213,7 @@ function fieldEl(key, path, val){
   if(el.tagName==="TEXTAREA"){ el.rows = Math.min(14, Math.max(3, String(val).split("\n").length+2)); }
   el.addEventListener("input", ()=> setPath(state.content, path, el.value));
   wrap.appendChild(el);
+  if(key==="privacyBody"){ const h=document.createElement("div"); h.className="hint"; h.textContent="Blank line = new paragraph. ### starts a heading. Lines starting with - become bullet points."; wrap.appendChild(h); }
   if(key==="body"||key==="body2"){ const h=document.createElement("div"); h.className="hint"; h.textContent="Leave a blank line between paragraphs. A line starting with ### becomes a sub-heading."; wrap.appendChild(h); }
   return wrap;
 }

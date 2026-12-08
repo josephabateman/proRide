@@ -19,6 +19,31 @@ const SITE_URL = "https://proridecoaching.co.uk";
 const BUILD_DIR = path.join(__dirname, "..", "build");
 const NOT_FOUND_PROBE = "/__prerender-404__";
 
+// Pages that aren't linked from the rest of the site (people reach them from
+// a flyer's QR code), so the crawl has to be told about them.
+const EXTRA_ROUTES = ["/freewheelerz"];
+
+// Old or misspelt addresses that should open another page. GitHub Pages can't
+// send real redirects, so each gets a tiny page that forwards straight away.
+const REDIRECTS = { "/freewheelers": "/freewheelerz/" };
+
+function redirectPage(to) {
+  const url = SITE_URL + to;
+  return `<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Redirecting…</title>
+<meta name="robots" content="noindex">
+<link rel="canonical" href="${url}">
+<meta http-equiv="refresh" content="0; url=${to}">
+<script>location.replace(${JSON.stringify(to)} + location.search + location.hash);</script>
+</head>
+<body><p>This page has moved to <a href="${to}">${url}</a>.</p></body>
+</html>
+`;
+}
+
 const TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "application/javascript",
@@ -116,7 +141,7 @@ async function renderPage(browser, origin, route) {
   const browser = await puppeteer.launch({ args: ["--no-sandbox", "--disable-setuid-sandbox"] });
 
   const pages = new Map(); // route -> rendered result
-  const queue = ["/"];
+  const queue = ["/", ...EXTRA_ROUTES];
   const brokenLinks = [];
   let failed = false;
 
@@ -139,7 +164,7 @@ async function renderPage(browser, origin, route) {
       console.log(`✓ ${route}  —  ${result.title}`);
       for (const href of result.links) {
         const next = routeFromHref(href, origin);
-        if (next && !pages.has(next) && !queue.includes(next)) queue.push(next);
+        if (next && !REDIRECTS[next] && !pages.has(next) && !queue.includes(next)) queue.push(next);
       }
     }
 
@@ -158,6 +183,11 @@ async function renderPage(browser, origin, route) {
       fs.writeFileSync(file, r.html);
     }
     fs.writeFileSync(path.join(BUILD_DIR, "404.html"), notFound.html);
+    for (const [from, to] of Object.entries(REDIRECTS)) {
+      const file = outputFile(from);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, redirectPage(to));
+    }
 
     const today = new Date().toISOString().slice(0, 10);
     const urls = good

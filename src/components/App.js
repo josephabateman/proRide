@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { BrowserRouter as Router, Route, Switch, Link, Redirect } from "react-router-dom";
+import { BrowserRouter as Router, Route, Switch, Link, Redirect, useLocation } from "react-router-dom";
 // Pages are imported eagerly (not React.lazy) so each pre-rendered page can
 // hydrate straight away instead of flashing a "Loading..." fallback.
 import Home from "./Home/Home";
@@ -11,6 +11,8 @@ import SpecificService from "./Services/SpecificService";
 import Jobs from "./Jobs/Jobs";
 import FAQ from "./FAQ/FAQ";
 import CPDEquipment from "./CPD/CPDEquipment";
+import Freewheelerz from "./Freewheelerz/Freewheelerz";
+import FreewheelerzPrivacy from "./Freewheelerz/FreewheelerzPrivacy";
 import NotFound from "./NotFound";
 import NavBar from "./NavBar";
 import XLogo from "./XLogo";
@@ -121,13 +123,26 @@ function Footer() {
   );
 }
 
+// The Freewheelerz pages have their own flyer-style header and footer.
+function isFreewheelerz(pathname) {
+  return /^\/freewheele(rz|rs)(\/|$)/i.test(pathname);
+}
+
+function SiteNavBar() {
+  return isFreewheelerz(useLocation().pathname) ? null : <NavBar />;
+}
+
+function SiteFooter() {
+  return isFreewheelerz(useLocation().pathname) ? null : <Footer />;
+}
+
 function App() {
   useCloudflareAnalytics(content.settings && content.settings.cloudflareAnalyticsToken);
 
   return (
     <Router>
       <div className="main-container">
-        <NavBar />
+        <SiteNavBar />
         <Switch>
           <Route exact path="/" component={Home} />
           <Route exact path="/services" component={ServicesPage} />
@@ -159,10 +174,13 @@ function App() {
           <Route exact path="/jobs" component={Jobs} />
           <Route exact path="/faq" component={FAQ} />
           <Route exact path="/cpd-equipment" component={CPDEquipment} />
+          <Route exact path="/freewheelerz" component={Freewheelerz} />
+          <Route exact path="/freewheelerz/privacy" component={FreewheelerzPrivacy} />
+          <Redirect exact from="/freewheelers" to="/freewheelerz" />
           <Route component={NotFound} />
         </Switch>
       </div>
-      <Footer />
+      <SiteFooter />
     </Router>
   );
 }
