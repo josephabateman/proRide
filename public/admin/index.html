@@ -194,7 +194,7 @@ const KEY_LABELS = {
   sessionNotes:"Notes under the prices", trustHeading:"“Why trust us” heading", trustPoints:"“Why trust us” points",
   wearHeading:"“What to wear” heading", wearText:"What to wear", questionsHeading:"Questions heading",
   questions:"Questions (a question only shows on the page once it has an answer)", footerLine:"Footer line",
-  privacyHeading:"Privacy notice heading", privacyUpdated:"Privacy notice date line", privacyBody:"Privacy notice text",
+  privacyHeading:"Privacy notice heading", privacyUpdated:"Privacy notice date line", privacyBody:"Privacy notice text", termsHeading:"Booking terms heading", termsUpdated:"Booking terms date line", termsBody:"Booking terms text",
   cloudflareAnalyticsToken:"Cloudflare Web Analytics token (leave blank to turn analytics off)",
 };
 function prettify(k){
@@ -213,7 +213,7 @@ function fieldEl(key, path, val){
   if(el.tagName==="TEXTAREA"){ el.rows = Math.min(14, Math.max(3, String(val).split("\n").length+2)); }
   el.addEventListener("input", ()=> setPath(state.content, path, el.value));
   wrap.appendChild(el);
-  if(key==="privacyBody"){ const h=document.createElement("div"); h.className="hint"; h.textContent="Blank line = new paragraph. ### starts a heading. Lines starting with - become bullet points."; wrap.appendChild(h); }
+  if(key==="privacyBody"||key==="termsBody"){ const h=document.createElement("div"); h.className="hint"; h.textContent="Blank line = new paragraph. ### starts a heading. Lines starting with - become bullet points."; wrap.appendChild(h); }
   if(key==="body"||key==="body2"){ const h=document.createElement("div"); h.className="hint"; h.textContent="Leave a blank line between paragraphs. A line starting with ### becomes a sub-heading."; wrap.appendChild(h); }
   return wrap;
 }

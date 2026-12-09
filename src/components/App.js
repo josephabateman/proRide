@@ -13,6 +13,7 @@ import FAQ from "./FAQ/FAQ";
 import CPDEquipment from "./CPD/CPDEquipment";
 import Freewheelerz from "./Freewheelerz/Freewheelerz";
 import FreewheelerzPrivacy from "./Freewheelerz/FreewheelerzPrivacy";
+import FreewheelerzTerms from "./Freewheelerz/FreewheelerzTerms";
 import NotFound from "./NotFound";
 import NavBar from "./NavBar";
 import XLogo from "./XLogo";
@@ -176,6 +177,7 @@ function App() {
           <Route exact path="/cpd-equipment" component={CPDEquipment} />
           <Route exact path="/freewheelerz" component={Freewheelerz} />
           <Route exact path="/freewheelerz/privacy" component={FreewheelerzPrivacy} />
+          <Route exact path="/freewheelerz/terms" component={FreewheelerzTerms} />
           <Redirect exact from="/freewheelers" to="/freewheelerz" />
           <Route component={NotFound} />
         </Switch>
