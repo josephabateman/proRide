@@ -64,8 +64,12 @@ export function FwFooter() {
           <span aria-hidden="true"> · </span>
           <Link to="/freewheelerz/privacy">Privacy notice</Link>
           <span aria-hidden="true"> · </span>
-          <Link to="/freewheelerz/terms">Booking terms</Link>
-          <span aria-hidden="true"> · </span>
+          {String(fw.termsLive).trim().toLowerCase() === "yes" && (
+            <>
+              <Link to="/freewheelerz/terms">Booking terms</Link>
+              <span aria-hidden="true"> · </span>
+            </>
+          )}
           <a href={`mailto:${fw.parentsEmail || content.contact.email}`}>{fw.parentsEmail || content.contact.email}</a>
           <span aria-hidden="true"> · </span>
           <a href="/">proridecoaching.co.uk</a>

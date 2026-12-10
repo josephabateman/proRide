@@ -350,3 +350,10 @@
   .fw-topbar__brand img { height: 32px; }
   .fw-topbar__by { font-size: 0.9rem; }
 }
+.fw-cta__note {
+  margin: 0 auto 16px;
+  max-width: 560px;
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.45;
+}

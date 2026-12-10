@@ -177,7 +177,9 @@ function App() {
           <Route exact path="/cpd-equipment" component={CPDEquipment} />
           <Route exact path="/freewheelerz" component={Freewheelerz} />
           <Route exact path="/freewheelerz/privacy" component={FreewheelerzPrivacy} />
-          <Route exact path="/freewheelerz/terms" component={FreewheelerzTerms} />
+          {String(content.freewheelerz.termsLive).trim().toLowerCase() === "yes" && (
+            <Route exact path="/freewheelerz/terms" component={FreewheelerzTerms} />
+          )}
           <Redirect exact from="/freewheelers" to="/freewheelerz" />
           <Route component={NotFound} />
         </Switch>

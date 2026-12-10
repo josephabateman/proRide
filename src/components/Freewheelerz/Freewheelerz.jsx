@@ -21,7 +21,8 @@ function mainButton() {
   }
   const href =
     fw.interestFormLink ||
-    `mailto:${email}?subject=${encodeURIComponent("Freewheelerz: register my interest")}`;
+    `mailto:${email}?subject=${encodeURIComponent("Freewheelerz: register my interest")}` +
+    `&body=${encodeURIComponent(fw.interestEmailBody || "")}`;
   return { label: fw.interestButton, href, external: Boolean(fw.interestFormLink) };
 }
 
@@ -81,6 +82,9 @@ function Club({ club, button }) {
       </div>
 
       <div className="fw-cta">
+        {String(fw.buttonMode).trim().toLowerCase() !== "book" && fw.interestNote && (
+          <p className="fw-cta__note">{fw.interestNote}</p>
+        )}
         <a
           className="fw-button"
           href={button.href}
