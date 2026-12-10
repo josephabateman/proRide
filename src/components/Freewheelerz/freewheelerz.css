@@ -317,3 +317,36 @@
   .fw-trust { grid-template-columns: repeat(4, 1fr); }
   .fw-trust li { flex-direction: column; text-align: center; align-items: center; }
 }
+
+/* ---------- Pro Ride bar along the top ---------- */
+.fw-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  background: #fff;
+  border-bottom: 3px solid var(--fw-green);
+  box-shadow: 0 1px 6px rgba(4, 51, 84, 0.08);
+}
+.fw-page .fw-topbar a { text-decoration: none; color: var(--fw-navy); }
+.fw-topbar__brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.fw-topbar__brand img { height: 26px; width: auto; flex: none; }
+.fw-topbar__by { font-size: 0.8rem; font-weight: 600; line-height: 1.2; color: #5b7486; }
+.fw-page .fw-topbar a.fw-topbar__link {
+  flex: none;
+  font-size: 0.85rem;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--fw-navy);
+  color: #fff;
+}
+.fw-page .fw-topbar a.fw-topbar__link:hover { background: var(--fw-green); color: #fff; }
+.fw-trust__more { text-align: center; margin: 18px 0 0; }
+.fw-page .fw-trust__more a { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+@media (min-width: 900px) {
+  .fw-topbar { padding: 10px max(18px, calc((100% - 1120px) / 2 + 18px)); }
+  .fw-topbar__brand img { height: 32px; }
+  .fw-topbar__by { font-size: 0.9rem; }
+}

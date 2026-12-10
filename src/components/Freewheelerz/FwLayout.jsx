@@ -34,6 +34,22 @@ export function Grass() {
   );
 }
 
+// Slim Pro Ride bar across the top, so parents can see straight away who runs
+// the club and get to the main website.
+export function FwTopBar() {
+  return (
+    <div className="fw-topbar">
+      <a href="/" className="fw-topbar__brand">
+        <img src={proRideLogo} alt="Pro Ride Coaching" width="120" height="30" />
+        <span className="fw-topbar__by">{fw.topBarText}</span>
+      </a>
+      <a href="/" className="fw-topbar__link">
+        {fw.topBarLink} <i className="fas fa-arrow-right" aria-hidden="true"></i>
+      </a>
+    </div>
+  );
+}
+
 export function FwFooter() {
   return (
     <>

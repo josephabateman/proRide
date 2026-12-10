@@ -4,7 +4,7 @@ import content from "../../data/siteContent.json";
 import logo from "../../static/images/freewheelerz/freewheelerz-logo.webp";
 // To change the main photo, replace this file (keep the same name) or point this import at a new one.
 import photo from "../../static/images/freewheelerz/balance-bike-hall.webp";
-import { useFreewheelerzBody, FwFooter, BrushStroke } from "./FwLayout";
+import { useFreewheelerzBody, FwFooter, FwTopBar, BrushStroke } from "./FwLayout";
 import { inline } from "./richText";
 
 const fw = content.freewheelerz;
@@ -110,6 +110,8 @@ function Freewheelerz() {
         image={photo}
       />
 
+      <FwTopBar />
+
       <header className="fw-hero">
         <div className="fw-hero__text">
           <h1 className="fw-title">
@@ -147,6 +149,13 @@ function Freewheelerz() {
               </li>
             ))}
           </ul>
+          {fw.trustLinkText && (
+            <p className="fw-trust__more">
+              <a href={fw.trustLinkUrl || "/"}>
+                {fw.trustLinkText} <i className="fas fa-arrow-right" aria-hidden="true"></i>
+              </a>
+            </p>
+          )}
         </section>
 
         <section className="fw-section fw-wear">

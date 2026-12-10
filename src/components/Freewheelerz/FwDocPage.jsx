@@ -2,7 +2,7 @@ import React from "react";
 import { Link } from "react-router-dom";
 import Seo from "../Seo";
 import logo from "../../static/images/freewheelerz/freewheelerz-logo.webp";
-import { useFreewheelerzBody, FwFooter, BrushStroke } from "./FwLayout";
+import { useFreewheelerzBody, FwFooter, FwTopBar, BrushStroke } from "./FwLayout";
 import { richText, inline } from "./richText";
 
 // Shared layout for the Freewheelerz text pages (privacy notice, booking terms).
@@ -12,6 +12,7 @@ function FwDocPage({ seoTitle, seoDescription, heading, updated, body }) {
   return (
     <div className="fw-page fw-page--doc">
       <Seo title={seoTitle} description={seoDescription} />
+      <FwTopBar />
       <header className="fw-doc-head">
         <Link to="/freewheelerz" className="fw-doc-head__logo">
           <img src={logo} alt="Freewheelerz" width="900" height="153" />
