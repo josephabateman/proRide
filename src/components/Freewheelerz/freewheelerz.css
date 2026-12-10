@@ -65,7 +65,7 @@
 .fw-strapline {
   font-family: 'Fredoka', 'Inter', sans-serif;
   font-weight: 600;
-  font-size: 1.75rem;
+  font-size: clamp(1.75rem, 9vw, 2.6rem);
   line-height: 1.2;
   background: var(--fw-green);
   margin: 0 -18px;
@@ -298,7 +298,7 @@
   .fw-hero__photo { grid-area: photo; }
   .fw-intro { grid-area: intro; font-size: 1.18rem; }
   .fw-hero__photo img { aspect-ratio: 4 / 4.6; object-position: 50% 30%; }
-  .fw-strapline { font-size: 2.2rem; padding: 24px 34px 24px 28px; margin-left: 0; border-radius: 22px; }
+  .fw-strapline { font-size: 2.75rem; padding: 26px 30px 26px 28px; margin-left: 0; border-radius: 22px; }
   .fw-tagline { font-size: 1.45rem; }
 
   .fw-main { padding-top: 30px; }
