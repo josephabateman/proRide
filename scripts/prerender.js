@@ -21,7 +21,12 @@ const NOT_FOUND_PROBE = "/__prerender-404__";
 
 // Pages that aren't linked from the rest of the site (people reach them from
 // a flyer's QR code), so the crawl has to be told about them.
-const EXTRA_ROUTES = ["/freewheelerz"];
+const EXTRA_ROUTES = ["/freewheelerz", "/freewheelerz/book", "/freewheelerz/booked"];
+
+// Pages that are deliberately kept out of search results (noindex) but still
+// need their own static file: the booking form and the page parents land on
+// after paying. They're written out but left out of the sitemap.
+const NOINDEX_ROUTES = ["/freewheelerz/book", "/freewheelerz/booked"];
 
 // Old or misspelt addresses that should open another page. GitHub Pages can't
 // send real redirects, so each gets a tiny page that forwards straight away.
@@ -157,7 +162,7 @@ async function renderPage(browser, origin, route) {
         console.error(`✗ ${route} — ${result.errors.join(" | ") || "rendered (almost) no content"}`);
         continue;
       }
-      if (result.noindex) {
+      if (result.noindex && !NOINDEX_ROUTES.includes(route)) {
         brokenLinks.push(route);
         continue;
       }
@@ -177,7 +182,8 @@ async function renderPage(browser, origin, route) {
     if (failed) throw new Error("Pre-rendering found broken pages (see above); not writing output.");
 
     const good = [...pages.entries()].filter(([, r]) => !r.noindex);
-    for (const [route, r] of good) {
+    const written = [...pages.entries()].filter(([route, r]) => !r.noindex || NOINDEX_ROUTES.includes(route));
+    for (const [route, r] of written) {
       const file = outputFile(route);
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, r.html);

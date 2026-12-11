@@ -1,0 +1,305 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
+import Seo from "../Seo";
+import content from "../../data/siteContent.json";
+import logo from "../../static/images/freewheelerz/freewheelerz-logo.webp";
+import { useFreewheelerzBody, FwFooter, FwTopBar, BrushStroke } from "./FwLayout";
+import { API_URL, PRERENDERING, getSessions, createBooking, cancelHold, money } from "./bookingApi";
+
+const fw = content.freewheelerz;
+const email = fw.parentsEmail || content.contact.email;
+const OLDER = ["Year 1", "Year 2"];
+
+const newChild = () => ({
+  firstName: "", surname: "", dob: "", yearGroup: "", school: "", sessionId: "",
+  needs: "", insideLeg: "", photos: false,
+});
+
+// Suggest the session whose year groups include the child's year group.
+function suggestSession(club, yearGroup) {
+  const match = club.sessions.find((s) => s.yearGroups.includes(yearGroup) && s.open);
+  return match ? match.sessionId : "";
+}
+
+function Field({ label, hint, children, id }) {
+  return (
+    <div className="fw-field">
+      <label htmlFor={id} className="fw-field__label">{label}</label>
+      {hint && <p className="fw-field__hint">{hint}</p>}
+      {children}
+    </div>
+  );
+}
+
+function ChildForm({ index, child, club, yearGroups, onChange, onRemove }) {
+  const id = (name) => `child${index}-${name}`;
+  const set = (name) => (e) => {
+    const value = e.target.type === "checkbox" ? e.target.checked : e.target.value;
+    const next = { ...child, [name]: value };
+    if (name === "yearGroup") {
+      next.sessionId = suggestSession(club, value) || child.sessionId;
+      if (value === "Not at school yet") next.school = "";
+    }
+    onChange(next);
+  };
+  const atSchool = child.yearGroup && child.yearGroup !== "Not at school yet";
+
+  return (
+    <fieldset className="fw-form__box">
+      <legend className="fw-form__legend">
+        Child {index + 1}
+        {index > 0 && <span className="fw-form__sibling"> (brother/sister price)</span>}
+      </legend>
+      <div className="fw-form__row">
+        <Field label="First name" id={id("first")}>
+          <input id={id("first")} value={child.firstName} onChange={set("firstName")} required autoComplete="off" />
+        </Field>
+        <Field label="Surname" id={id("surname")}>
+          <input id={id("surname")} value={child.surname} onChange={set("surname")} required autoComplete="off" />
+        </Field>
+      </div>
+      <div className="fw-form__row">
+        <Field label="Date of birth" id={id("dob")}>
+          <input id={id("dob")} type="date" value={child.dob} onChange={set("dob")} required />
+        </Field>
+        <Field label="Year group" id={id("year")}>
+          <select id={id("year")} value={child.yearGroup} onChange={set("yearGroup")} required>
+            <option value="">Choose…</option>
+            {yearGroups.map((y) => <option key={y} value={y}>{y}</option>)}
+          </select>
+        </Field>
+      </div>
+      {atSchool && (
+        <Field label="School or nursery" id={id("school")}>
+          <input id={id("school")} value={child.school} onChange={set("school")} required />
+        </Field>
+      )}
+      <Field label="Session" id={id("session")} hint={child.yearGroup ? "We've suggested a session from the year group. You can change it." : null}>
+        <select id={id("session")} value={child.sessionId} onChange={set("sessionId")} required>
+          <option value="">Choose…</option>
+          {club.sessions.map((s) => (
+            <option key={s.sessionId} value={s.sessionId} disabled={!s.open}>
+              {s.name}, {s.time}
+              {s.closed ? " (not open yet)" : s.placesLeft === 0 ? " (full)" : ` (${s.placesLeft} place${s.placesLeft === 1 ? "" : "s"} left)`}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {OLDER.includes(child.yearGroup) && (
+        <Field label="Inside leg measurement (cm)" id={id("leg")} hint="So we bring the right size of bike. Measure from the floor to the crotch, without shoes.">
+          <input id={id("leg")} type="number" min="20" max="90" inputMode="numeric" value={child.insideLeg} onChange={set("insideLeg")} required />
+        </Field>
+      )}
+      <Field label="Medical needs, allergies or additional needs" id={id("needs")} hint="Anything the coach should know to keep your child safe and help them enjoy the session. Leave blank if none.">
+        <textarea id={id("needs")} rows="3" value={child.needs} onChange={set("needs")} />
+      </Field>
+      <label className="fw-check">
+        <input type="checkbox" checked={child.photos} onChange={set("photos")} />
+        <span>
+          <strong>Optional:</strong> I'm happy for Pro Ride to take photos of {child.firstName || "my child"} at the club
+          and use them on its website, social media and leaflets. Children are never named.
+        </span>
+      </label>
+      {onRemove && (
+        <button type="button" className="fw-link-button" onClick={onRemove}>
+          Remove this child
+        </button>
+      )}
+    </fieldset>
+  );
+}
+
+function FreewheelerzBook() {
+  useFreewheelerzBody();
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  const cancelled = params.get("cancelled");
+  // Shown only after the page has loaded, so it matches the pre-rendered page.
+  const [showCancelled, setShowCancelled] = useState(false);
+
+  const [data, setData] = useState(null);
+  const [loadError, setLoadError] = useState(false);
+  const [parent, setParent] = useState({ name: "", email: "", mobile: "" });
+  const [emergency, setEmergency] = useState({ name: "", phone: "" });
+  const [children, setChildren] = useState([newChild()]);
+  const [agree, setAgree] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!API_URL || PRERENDERING) return;
+    if (cancelled) setShowCancelled(true);
+    // If the parent came back from Stripe's payment page without paying, free their places first.
+    const start = cancelled ? cancelHold(cancelled).catch(() => null) : Promise.resolve();
+    start
+      .then(() => getSessions())
+      .then((d) => (d.ok ? setData(d) : setLoadError(true)))
+      .catch(() => setLoadError(true));
+  }, [cancelled]);
+
+  const club = data && data.clubs[0];
+
+  const total = useMemo(() => {
+    if (!club) return 0;
+    return children.reduce((sum, c, i) => {
+      const s = club.sessions.find((x) => x.sessionId === c.sessionId);
+      if (!s) return sum;
+      return sum + (i === 0 ? s.pricePerSession : s.siblingPricePerSession) * s.sessions;
+    }, 0);
+  }, [club, children]);
+
+  async function submit(e) {
+    e.preventDefault();
+    setError("");
+    setSending(true);
+    try {
+      const res = await createBooking({ clubId: club.clubId, parent, emergency, children, agreeTerms: agree });
+      if (res.ok && res.url) {
+        window.location.assign(res.url);
+        return;
+      }
+      setError(res.error || "Something went wrong. Please try again.");
+    } catch (err) {
+      setError(`We couldn't reach the booking system. Please check your connection and try again, or email ${email}.`);
+    }
+    setSending(false);
+  }
+
+  const notOpen = !API_URL || loadError;
+
+  return (
+    <div className="fw-page fw-page--doc">
+      <Seo title="Book Freewheelerz | Pro Ride Coaching" description="Book a place at Freewheelerz, Pro Ride Coaching's balance bike club for ages 3–6." noindex />
+      <FwTopBar />
+      <header className="fw-doc-head">
+        <Link to="/freewheelerz" className="fw-doc-head__logo">
+          <img src={logo} alt="Freewheelerz" width="900" height="153" />
+        </Link>
+        <BrushStroke className="fw-title__brush fw-title__brush--small" />
+      </header>
+
+      <main className="fw-doc fw-form">
+        <h1 className="fw-heading">Book Freewheelerz</h1>
+
+        {data && data.mode === "test" && (
+          <p className="fw-alert fw-alert--test">
+            <strong>Test mode.</strong> No real payments are taken. Use Stripe's test card 4242 4242 4242 4242.
+          </p>
+        )}
+        {showCancelled && (
+          <p className="fw-alert">You haven't been charged, and your places have been released. You can try again below.</p>
+        )}
+
+        {notOpen && (
+          <p className="fw-alert">
+            Online booking isn't open just yet. <Link to="/freewheelerz">Register your interest</Link> and we'll
+            email you as soon as it is, or email <a href={`mailto:${email}`}>{email}</a>.
+          </p>
+        )}
+
+        {!notOpen && !data && <p>Loading sessions and places…</p>}
+
+        {club && (
+          <form onSubmit={submit} noValidate={false}>
+            <section className="fw-form__box fw-form__club">
+              <h2 className="fw-form__title">{club.venue}</h2>
+              <p>{club.address}</p>
+              <p>
+                <strong>{club.day}s</strong>, {club.sessions[0] && club.sessions[0].sessions} sessions
+              </p>
+              <ul className="fw-form__sessions">
+                {club.sessions.map((s) => (
+                  <li key={s.sessionId}>
+                    <strong>{s.name}, {s.time}:</strong> {s.ages}.{" "}
+                    {s.closed ? "Not open for booking yet." : s.placesLeft === 0
+                      ? <>Full. Email <a href={`mailto:${email}`}>{email}</a> to join the waiting list.</>
+                      : `${s.placesLeft} place${s.placesLeft === 1 ? "" : "s"} left.`}
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            <fieldset className="fw-form__box">
+              <legend className="fw-form__legend">Your details</legend>
+              <Field label="Your full name" id="p-name">
+                <input id="p-name" value={parent.name} onChange={(e) => setParent({ ...parent, name: e.target.value })} required autoComplete="name" />
+              </Field>
+              <div className="fw-form__row">
+                <Field label="Email" id="p-email">
+                  <input id="p-email" type="email" value={parent.email} onChange={(e) => setParent({ ...parent, email: e.target.value })} required autoComplete="email" />
+                </Field>
+                <Field label="Mobile number" id="p-mobile">
+                  <input id="p-mobile" type="tel" value={parent.mobile} onChange={(e) => setParent({ ...parent, mobile: e.target.value })} required autoComplete="tel" />
+                </Field>
+              </div>
+            </fieldset>
+
+            <fieldset className="fw-form__box">
+              <legend className="fw-form__legend">Emergency contact</legend>
+              <p className="fw-field__hint">Someone we can call who won't be at the session.</p>
+              <div className="fw-form__row">
+                <Field label="Name" id="e-name">
+                  <input id="e-name" value={emergency.name} onChange={(e) => setEmergency({ ...emergency, name: e.target.value })} required />
+                </Field>
+                <Field label="Phone number" id="e-phone">
+                  <input id="e-phone" type="tel" value={emergency.phone} onChange={(e) => setEmergency({ ...emergency, phone: e.target.value })} required />
+                </Field>
+              </div>
+            </fieldset>
+
+            {children.map((c, i) => (
+              <ChildForm
+                key={i}
+                index={i}
+                child={c}
+                club={club}
+                yearGroups={data.yearGroups}
+                onChange={(next) => setChildren(children.map((x, j) => (j === i ? next : x)))}
+                onRemove={i > 0 ? () => setChildren(children.filter((_, j) => j !== i)) : null}
+              />
+            ))}
+            {children.length < 6 && (
+              <button type="button" className="fw-button fw-button--secondary" onClick={() => setChildren([...children, newChild()])}>
+                + Add a brother or sister
+              </button>
+            )}
+
+            <div className="fw-form__box fw-form__total">
+              <p>
+                <strong>Total: {money(total)}</strong>
+              </p>
+              <p className="fw-field__hint">
+                The first child is {money(club.sessions[0].pricePerSession)} a session; brothers and sisters are{" "}
+                {money(club.sessions[0].siblingPricePerSession)} a session. You pay for the whole block.
+              </p>
+              <label className="fw-check">
+                <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} required />
+                <span>
+                  I agree to the <Link to="/freewheelerz/terms" target="_blank">booking terms</Link> and have read the{" "}
+                  <Link to="/freewheelerz/privacy" target="_blank">privacy notice</Link>, including how medical
+                  information is used.
+                </span>
+              </label>
+              {error && <p className="fw-alert fw-alert--error" role="alert">{error}</p>}
+              <button type="submit" className="fw-button" disabled={sending}>
+                {sending ? "Please wait…" : "Continue to payment"}
+              </button>
+              <p className="fw-field__hint">
+                You'll pay securely on Stripe's payment page. Your places are held for 30 minutes while you pay.
+              </p>
+            </div>
+          </form>
+        )}
+
+        <p className="fw-doc__back">
+          <Link to="/freewheelerz">
+            <i className="fas fa-arrow-left" aria-hidden="true"></i> Back to Freewheelerz
+          </Link>
+        </p>
+      </main>
+      <FwFooter />
+    </div>
+  );
+}
+
+export default FreewheelerzBook;

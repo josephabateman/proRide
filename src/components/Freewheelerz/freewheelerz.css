@@ -357,3 +357,74 @@
   font-weight: 600;
   line-height: 1.45;
 }
+
+/* ---------- Booking form ---------- */
+.fw-form .fw-alert {
+  background: var(--fw-blue);
+  border-radius: 14px;
+  padding: 12px 16px;
+  margin: 12px 0;
+}
+.fw-form .fw-alert--test { background: #fff4cc; border: 2px dashed var(--fw-yellow); }
+.fw-form .fw-alert--error { background: #fde3e1; color: #8a1c12; }
+.fw-form .fw-alert--ok { background: #dff3e2; }
+.fw-form__box {
+  border: 2px solid var(--fw-blue);
+  border-radius: 18px;
+  padding: 16px 16px 8px;
+  margin: 18px 0;
+  min-width: 0;
+}
+.fw-form__club { background: #f5fbfe; }
+.fw-form__club p { margin: 0 0 6px; }
+.fw-form__title { margin-top: 0; }
+.fw-form__sessions { padding-left: 18px; margin: 8px 0; }
+.fw-form__sessions li { margin-bottom: 6px; }
+.fw-form__legend {
+  font-family: 'Fredoka', 'Inter', sans-serif;
+  font-weight: 600;
+  font-size: 1.25rem;
+  color: var(--fw-navy);
+  padding: 0 6px;
+  width: auto;
+  margin: 0;
+}
+.fw-form__sibling { font-size: 0.95rem; font-weight: 500; color: var(--fw-green); }
+.fw-form__row { display: grid; grid-template-columns: 1fr; gap: 0 14px; }
+@media (min-width: 600px) { .fw-form__row { grid-template-columns: 1fr 1fr; } }
+.fw-field { margin-bottom: 14px; }
+.fw-field__label { display: block; font-weight: 700; color: var(--fw-navy); margin-bottom: 4px; }
+.fw-field__hint { font-size: 0.92rem; color: #4a5a68; margin: 0 0 6px; }
+.fw-form input:not([type="checkbox"]), .fw-form select, .fw-form textarea {
+  width: 100%;
+  font: inherit;
+  font-size: 16px; /* stops phones zooming in */
+  padding: 10px 12px;
+  border: 2px solid #b9cfdd;
+  border-radius: 10px;
+  background: #fff;
+  color: var(--fw-navy);
+}
+.fw-form input:focus, .fw-form select:focus, .fw-form textarea:focus {
+  outline: none;
+  border-color: var(--fw-green);
+  box-shadow: 0 0 0 3px rgba(44, 157, 61, 0.2);
+}
+.fw-check { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0 14px; cursor: pointer; }
+.fw-check input { width: 22px; height: 22px; flex: 0 0 22px; margin-top: 2px; accent-color: var(--fw-green); }
+.fw-link-button {
+  background: none; border: 0; padding: 0; margin: 0 0 12px;
+  color: #8a1c12; text-decoration: underline; font: inherit; cursor: pointer;
+}
+.fw-form .fw-button { border: 0; cursor: pointer; width: 100%; font-size: 1.5rem; }
+.fw-form .fw-button[disabled] { opacity: 0.6; cursor: wait; }
+.fw-form .fw-button--secondary {
+  background: #fff;
+  border: 2px solid var(--fw-green);
+  color: var(--fw-green);
+  font-size: 1.15rem;
+  padding: 10px 18px;
+  box-shadow: none;
+}
+.fw-form__total { background: #f5fbfe; }
+.fw-form__total p strong { font-size: 1.35rem; color: var(--fw-navy); }

@@ -261,6 +261,7 @@
     "interestEmailBody": "Hi,\n\nPlease let me know when booking opens.\n\nMy name:\nMy child's age:\nWhich session (1: ages 3–4, or 2: ages 4–6):\n\nThanks",
     "bookButton": "Book now",
     "bookingLink": "/freewheelerz/book",
+    "bookingApiUrl": "",
     "parentsEmail": "freewheelerzclub@gmail.com",
     "topBarText": "A Pro Ride Coaching club",
     "topBarLink": "Visit Pro Ride",
