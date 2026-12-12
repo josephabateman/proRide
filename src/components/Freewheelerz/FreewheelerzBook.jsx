@@ -171,7 +171,7 @@ function ChildForm({ index, child, club, yearGroups, onChange, onRemove }) {
         <label className="fw-check">
           <input type="checkbox" checked={child.tall} onChange={set("tall")} />
           <span>
-            {child.firstName || "My child"} is tall for their age.{" "}
+            {child.firstName || "My child"} is taller than most children of the same age.{" "}
             <span className="fw-field__hint">We ask so the coach brings the right size of bike. We have some bigger bikes for taller children.</span>
           </span>
         </label>
