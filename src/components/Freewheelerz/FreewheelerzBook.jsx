@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import Seo from "../Seo";
 import content from "../../data/siteContent.json";
@@ -76,26 +76,74 @@ function suggestSession(club, yearGroup) {
   return match ? match.sessionId : "";
 }
 
-function Field({ label, hint, children, id }) {
+// Phone numbers: allow spaces, brackets and +44, but need a sensible number of digits.
+function phoneProblem(value, emptyMessage) {
+  const digits = (value || "").replace(/\D/g, "");
+  if (!value.trim()) return emptyMessage;
+  if (digits.length < 10 || digits.length > 13) return "Check the number. It should be a full phone number, like 07700 900123.";
+  return "";
+}
+
+// Everything the parent still needs to fix, in the order it appears on the page.
+// Each problem has the id of the field it belongs to, so we can take the parent there.
+function findProblems({ parent, emergency, children, agree, club }) {
+  const out = [];
+  const add = (id, message, where = "") => message && out.push({ id, message, where });
+  add("p-name", parent.name.trim() ? "" : "Enter your full name.");
+  add("p-email", !parent.email.trim() ? "Enter your email address."
+    : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parent.email.trim()) ? "" : "Check the email address. It should look like name@example.com.");
+  add("p-mobile", phoneProblem(parent.mobile, "Enter your mobile number."));
+  add("e-name", emergency.name.trim() ? "" : "Enter the emergency contact's name.", "Emergency contact");
+  add("e-phone", phoneProblem(emergency.phone, "Enter the emergency contact's phone number."), "Emergency contact");
+  const firstDate = club.dates && club.dates[0];
+  children.forEach((c, i) => {
+    const id = (name) => `child${i}-${name}`;
+    const where = c.firstName.trim() || `Child ${i + 1}`;
+    const atSchool = c.yearGroup && c.yearGroup !== "Not at school yet";
+    add(id("first"), c.firstName.trim() ? "" : "Enter the child's first name.", `Child ${i + 1}`);
+    add(id("surname"), c.surname.trim() ? "" : "Enter the child's surname.", where);
+    add(id("dob"), c.dob ? dobProblem(c, firstDate) : "Enter the date of birth.", where);
+    add(id("year"), c.yearGroup ? "" : "Choose a year group.", where);
+    if (atSchool) add(id("school"), c.school.trim() ? "" : "Enter the school or nursery.", where);
+    add(id("session"), c.sessionId ? "" : "Choose a session.", where);
+  });
+  add("fw-agree-box", agree ? "" : "Tick the box to agree to the booking terms.");
+  return out;
+}
+
+// Take the parent to a field: scroll it to the middle of the screen and put the cursor in it.
+function goToField(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const box = el.closest(".fw-field, .fw-check") || el;
+  box.scrollIntoView({ block: "center", behavior: "smooth" });
+  el.focus({ preventScroll: true });
+}
+
+function Field({ label, hint, children, id, error }) {
+  // The error goes under the label, so it stays in view when a phone keyboard opens.
+  // Always mapped, so the field isn't rebuilt (and doesn't lose the cursor) when an error appears.
+  const marked = React.Children.map(children, (c) =>
+    error && React.isValidElement(c) && c.props.id === id
+      ? React.cloneElement(c, { "aria-invalid": "true", "aria-describedby": `${id}-error` })
+      : c);
   return (
-    <div className="fw-field">
+    <div className={`fw-field${error ? " fw-field--error" : ""}`}>
       <label htmlFor={id} className="fw-field__label">{label}</label>
-      {hint && <p className="fw-field__hint">{hint}</p>}
-      {children}
+      {hint && !error && <p className="fw-field__hint">{hint}</p>}
+      {error && <p className="fw-field__error" id={`${id}-error`}>{error}</p>}
+      {marked}
     </div>
   );
 }
 
-function ChildForm({ index, child, club, yearGroups, onChange, onRemove }) {
+function ChildForm({ index, child, club, yearGroups, onChange, onRemove, errors }) {
   const id = (name) => `child${index}-${name}`;
   const firstDate = club.dates && club.dates[0];
   const age = ageOn(child.dob, firstDate);
   const problem = dobProblem(child, firstDate);
-  const dobRef = useRef(null);
-  // Stops the form going to payment, and the phone shows the message, until the date is fixed.
-  useEffect(() => {
-    if (dobRef.current) dobRef.current.setCustomValidity(problem);
-  }, [problem]);
+  // A wrong date of birth shows straight away; missing answers show after "Continue" is pressed.
+  const err = (name) => (name === "dob" && problem) || errors[id(name)] || "";
   const applyYear = (next, value) => {
     next.yearGroup = value;
     next.sessionId = suggestSession(club, value) || next.sessionId;
@@ -126,24 +174,22 @@ function ChildForm({ index, child, club, yearGroups, onChange, onRemove }) {
         {index > 0 && <span className="fw-form__sibling"> (brother/sister price)</span>}
       </legend>
       <div className="fw-form__row">
-        <Field label="First name" id={id("first")}>
+        <Field label="First name" id={id("first")} error={err("first")}>
           <input id={id("first")} value={child.firstName} onChange={set("firstName")} required autoComplete="off" />
         </Field>
-        <Field label="Surname" id={id("surname")}>
+        <Field label="Surname" id={id("surname")} error={err("surname")}>
           <input id={id("surname")} value={child.surname} onChange={set("surname")} required autoComplete="off" />
         </Field>
       </div>
       <div className="fw-form__row">
-        <Field label="Date of birth" id={id("dob")}>
-          <input id={id("dob")} ref={dobRef} type="date" value={child.dob} onChange={set("dob")} required
-            aria-invalid={problem ? "true" : undefined} aria-describedby={id("dob-note")} />
-          {problem ? (
-            <p className="fw-field__error" id={id("dob-note")} role="alert">{problem}</p>
-          ) : age !== null ? (
+        <Field label="Date of birth" id={id("dob")} error={err("dob")}>
+          <input id={id("dob")} type="date" value={child.dob} onChange={set("dob")} required
+            aria-describedby={age !== null ? id("dob-note") : undefined} />
+          {!err("dob") && age !== null && (
             <p className="fw-field__hint" id={id("dob-note")}>Age at the first session: {age}</p>
-          ) : null}
+          )}
         </Field>
-        <Field label="Year group" id={id("year")}
+        <Field label="Year group" id={id("year")} error={err("year")}
           hint={child.yearAuto && !problem ? "Worked out from the date of birth. Change it if your child is in a different year." : null}>
           <select id={id("year")} value={child.yearGroup} onChange={set("yearGroup")} required>
             <option value="">Choose…</option>
@@ -152,11 +198,11 @@ function ChildForm({ index, child, club, yearGroups, onChange, onRemove }) {
         </Field>
       </div>
       {atSchool && (
-        <Field label="School or nursery" id={id("school")}>
+        <Field label="School or nursery" id={id("school")} error={err("school")}>
           <input id={id("school")} value={child.school} onChange={set("school")} required />
         </Field>
       )}
-      <Field label="Session" id={id("session")} hint={child.yearGroup ? "We've suggested a session from the year group. You can change it." : null}>
+      <Field label="Session" id={id("session")} error={err("session")} hint={child.yearGroup ? "We've suggested a session from the year group. You can change it." : null}>
         <select id={id("session")} value={child.sessionId} onChange={set("sessionId")} required>
           <option value="">Choose…</option>
           {club.sessions.map((s) => (
@@ -212,6 +258,8 @@ function FreewheelerzBook() {
   const [agree, setAgree] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  // After the first press of "Continue", problems show beside each field and clear as they're fixed.
+  const [tried, setTried] = useState(false);
   // Part-filled forms are kept on the parent's device (see bookingDraft.js).
   const [restoredDraft, setRestoredDraft] = useState(false);
   const [draftReady, setDraftReady] = useState(false);
@@ -246,6 +294,7 @@ function FreewheelerzBook() {
     setAgree(false);
     setRestoredDraft(false);
     setError("");
+    setTried(false);
   }
 
   useEffect(() => {
@@ -277,9 +326,22 @@ function FreewheelerzBook() {
     }, 0);
   }, [club, children]);
 
+  const problems = useMemo(
+    () => (club && tried ? findProblems({ parent, emergency, children, agree, club }) : []),
+    [club, tried, parent, emergency, children, agree]
+  );
+  const errors = useMemo(() => Object.fromEntries(problems.map((p) => [p.id, p.message])), [problems]);
+
   async function submit(e) {
     e.preventDefault();
     setError("");
+    const now = findProblems({ parent, emergency, children, agree, club });
+    if (now.length) {
+      setTried(true);
+      // Wait for the error messages to appear, then take the parent to the first one.
+      setTimeout(() => goToField(now[0].id), 50);
+      return;
+    }
     setSending(true);
     try {
       const sent = children.map(({ yearAuto, ...c }) => ({ ...c, tall: asksTall(c, club.dates[0]) && c.tall === true }));
@@ -337,7 +399,7 @@ function FreewheelerzBook() {
         )}
 
         {club && (
-          <form onSubmit={submit} noValidate={false}>
+          <form onSubmit={submit} noValidate>
             <section className="fw-form__box fw-form__club">
               <h2 className="fw-form__title">{club.venue}</h2>
               <p>{club.address}</p>
@@ -358,14 +420,14 @@ function FreewheelerzBook() {
 
             <fieldset className="fw-form__box">
               <legend className="fw-form__legend">Your details</legend>
-              <Field label="Your full name" id="p-name">
+              <Field label="Your full name" id="p-name" error={errors["p-name"]}>
                 <input id="p-name" value={parent.name} onChange={(e) => setParent({ ...parent, name: e.target.value })} required autoComplete="name" />
               </Field>
               <div className="fw-form__row">
-                <Field label="Email" id="p-email">
+                <Field label="Email" id="p-email" error={errors["p-email"]}>
                   <input id="p-email" type="email" value={parent.email} onChange={(e) => setParent({ ...parent, email: e.target.value })} required autoComplete="email" />
                 </Field>
-                <Field label="Mobile number" id="p-mobile">
+                <Field label="Mobile number" id="p-mobile" error={errors["p-mobile"]}>
                   <input id="p-mobile" type="tel" value={parent.mobile} onChange={(e) => setParent({ ...parent, mobile: e.target.value })} required autoComplete="tel" />
                 </Field>
               </div>
@@ -375,10 +437,10 @@ function FreewheelerzBook() {
               <legend className="fw-form__legend">Emergency contact</legend>
               <p className="fw-field__hint">Someone we can call who won't be at the session.</p>
               <div className="fw-form__row">
-                <Field label="Name" id="e-name">
+                <Field label="Name" id="e-name" error={errors["e-name"]}>
                   <input id="e-name" value={emergency.name} onChange={(e) => setEmergency({ ...emergency, name: e.target.value })} required />
                 </Field>
-                <Field label="Phone number" id="e-phone">
+                <Field label="Phone number" id="e-phone" error={errors["e-phone"]}>
                   <input id="e-phone" type="tel" value={emergency.phone} onChange={(e) => setEmergency({ ...emergency, phone: e.target.value })} required />
                 </Field>
               </div>
@@ -393,6 +455,7 @@ function FreewheelerzBook() {
                 yearGroups={data.yearGroups}
                 onChange={(next) => setChildren(children.map((x, j) => (j === i ? next : x)))}
                 onRemove={i > 0 ? () => setChildren(children.filter((_, j) => j !== i)) : null}
+                errors={errors}
               />
             ))}
             {children.length < 6 && (
@@ -409,14 +472,37 @@ function FreewheelerzBook() {
                 The first child is {money(club.sessions[0].pricePerSession)} a session; brothers and sisters are{" "}
                 {money(club.sessions[0].siblingPricePerSession)} a session. You pay for the whole block.
               </p>
+              <div className={errors["fw-agree-box"] ? "fw-check--error" : undefined}>
+              {errors["fw-agree-box"] && (
+                <p className="fw-field__error" id="fw-agree-error">{errors["fw-agree-box"]}</p>
+              )}
               <label className="fw-check" id="fw-agree">
-                <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} required />
+                <input type="checkbox" id="fw-agree-box" checked={agree} onChange={(e) => setAgree(e.target.checked)} required
+                  aria-invalid={errors["fw-agree-box"] ? "true" : undefined}
+                  aria-describedby={errors["fw-agree-box"] ? "fw-agree-error" : undefined} />
                 <span>
                   I agree to the <Link to="/freewheelerz/terms?from=book">booking terms</Link> and have read the{" "}
                   <Link to="/freewheelerz/privacy?from=book">privacy notice</Link>, including how medical
                   information is used. Your details are kept while you read them.
                 </span>
               </label>
+              </div>
+              {problems.length > 0 && (
+                <div className="fw-error-summary" role="alert">
+                  <p className="fw-error-summary__title">
+                    {problems.length === 1 ? "Please fix 1 thing before paying:" : `Please fix ${problems.length} things before paying:`}
+                  </p>
+                  <ul>
+                    {problems.map((p) => (
+                      <li key={p.id}>
+                        <a href={`#${p.id}`} onClick={(e) => { e.preventDefault(); goToField(p.id); }}>
+                          {p.where ? `${p.where}: ` : ""}{p.message}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {error && <p className="fw-alert fw-alert--error" role="alert">{error}</p>}
               <button type="submit" className="fw-pay-button" disabled={sending}>
                 {sending ? "Please wait…" : (
