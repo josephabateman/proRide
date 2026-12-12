@@ -39,7 +39,7 @@ var BOOKING_HEADERS = [
 ];
 var CHILD_HEADERS = [
   "Booking ID", "Child", "Club ID", "Session ID", "First name", "Surname", "Date of birth", "School",
-  "Year group", "Medical / additional needs", "Inside leg (cm)", "Photo permission", "Price (£)", "Status"
+  "Year group", "Medical / additional needs", "Tall for age?", "Photo permission", "Price (£)", "Status"
 ];
 var SETTING_ROWS = [
   ["Website", "https://proridecoaching.co.uk"],
@@ -94,7 +94,10 @@ function setup() {
 
 function ensureTab_(ss, name, headers) {
   var sh = ss.getSheetByName(name) || ss.insertSheet(name);
-  if (sh.getLastRow() === 0) {
+  var current = sh.getLastRow() === 0 ? [] : sh.getRange(1, 1, 1, headers.length).getValues()[0];
+  // Write the headings if the tab is new, or bring them up to date after a script update.
+  // Only row 1 is touched: bookings below it are never changed.
+  if (current.join("|") !== headers.join("|")) {
     sh.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight("bold").setBackground("#D3EDF9");
     sh.setFrozenRows(1);
   }
@@ -250,15 +253,13 @@ function validate_(body) {
     var k = {
       firstName: clean_(c.firstName, 50), surname: clean_(c.surname, 50), dob: clean_(c.dob, 10),
       school: clean_(c.school, 100), yearGroup: clean_(c.yearGroup, 30), sessionId: clean_(c.sessionId, 20),
-      needs: clean_(c.needs, 1000), insideLeg: clean_(c.insideLeg, 10), photos: c.photos === true
+      needs: clean_(c.needs, 1000), tall: c.tall === true, photos: c.photos === true
     };
     var label = "child " + (i + 1);
     if (!k.firstName || !k.surname) throw userError_("Please enter the first name and surname for " + label + ".");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(k.dob) || isNaN(new Date(k.dob))) throw userError_("Please enter a date of birth for " + k.firstName + ".");
     if (YEAR_GROUPS.indexOf(k.yearGroup) < 0) throw userError_("Please choose a year group for " + k.firstName + ".");
     if (k.yearGroup !== "Not at school yet" && !k.school) throw userError_("Please enter " + k.firstName + "'s school or nursery.");
-    if ((k.yearGroup === "Year 1" || k.yearGroup === "Year 2") && !(Number(k.insideLeg) > 0))
-      throw userError_("Please enter an inside leg measurement for " + k.firstName + ", so we can bring the right size of bike.");
     return k;
   });
   return { clubId: clean_(body.clubId, 50), parent: parent, emergency: emergency, children: children };
@@ -344,7 +345,7 @@ function createBooking_(body) {
     lineItems.forEach(function (li, i) {
       var k = li.child;
       kidsSheet.appendRow([bookingId, i + 1, b.clubId, k.sessionId, k.firstName, k.surname, "'" + k.dob, k.school,
-        k.yearGroup, k.needs, k.insideLeg, k.photos ? "Yes" : "No", li.pence / 100, "HELD"]);
+        k.yearGroup, k.needs, k.tall ? "Yes" : "", k.photos ? "Yes" : "No", li.pence / 100, "HELD"]);
     });
     SpreadsheetApp.flush();
   } finally {
@@ -517,18 +518,20 @@ function sendTodaysRegisters() {
           k["Club ID"] === s.clubId && k["Session ID"] === s.sessionId;
       });
       total += rows.length;
+      var tall = rows.filter(function (k) { return k["Tall for age?"] === "Yes"; }).length;
       html += "<h3 style='color:#043354'>" + esc_(s.sessionName) + ", " + esc_(s.time) + " (" + rows.length + " of " + s.places + ")</h3>";
+      if (rows.length) html += "<p>Tall for their age (may need a bigger bike): <b>" + tall + "</b></p>";
       if (!rows.length) { html += "<p>No children booked.</p>"; return; }
       html += "<table border='1' cellpadding='6' style='border-collapse:collapse;font-family:Arial;font-size:13px'>" +
         "<tr style='background:#D3EDF9'><th>Child</th><th>Age</th><th>Year</th><th>Parent</th><th>Parent phone</th>" +
-        "<th>Emergency contact</th><th>Medical / additional needs</th><th>Inside leg</th><th>Photos OK?</th></tr>";
+        "<th>Emergency contact</th><th>Medical / additional needs</th><th>Tall for age?</th><th>Photos OK?</th></tr>";
       rows.forEach(function (k) {
         var b = bookings[k["Booking ID"]];
         html += "<tr><td>" + esc_(k["First name"] + " " + k["Surname"]) + "</td><td>" + ageOn_(k["Date of birth"], today) +
           "</td><td>" + esc_(k["Year group"]) + "</td><td>" + esc_(b["Parent name"]) + "</td><td>" + esc_(b["Parent mobile"]) +
           "</td><td>" + esc_(b["Emergency contact"] + ", " + b["Emergency phone"]) + "</td><td>" +
           (k["Medical / additional needs"] ? "<b>" + esc_(k["Medical / additional needs"]) + "</b>" : "None given") +
-          "</td><td>" + esc_(k["Inside leg (cm)"] || "") + "</td><td>" + esc_(k["Photo permission"]) + "</td></tr>";
+          "</td><td>" + (k["Tall for age?"] === "Yes" ? "<b>Yes</b>" : "") + "</td><td>" + esc_(k["Photo permission"]) + "</td></tr>";
       });
       html += "</table>";
     });
@@ -587,6 +590,7 @@ function sendConfirmation_(bookingId) {
         var s = sessions[k["Club ID"] + "|" + k["Session ID"]];
         return "<li>" + esc_(k["First name"] + " " + k["Surname"]) + " (" + esc_(k["Year group"]) + "), " + esc_(s.sessionName) +
           (k["Medical / additional needs"] ? "<br>Needs: " + esc_(k["Medical / additional needs"]) : "") +
+          (k["Tall for age?"] === "Yes" ? "<br>Tall for their age" : "") +
           "<br>Photos: " + esc_(k["Photo permission"]) + "</li>";
       }).join("") + "</ul><p>Full details are in the Freewheelerz bookings Sheet.</p>";
     MailApp.sendEmail({ to: copyTo, name: "Freewheelerz bookings",

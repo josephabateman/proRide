@@ -11,10 +11,39 @@ const fw = content.freewheelerz;
 const email = fw.parentsEmail || content.contact.email;
 const OLDER = ["Year 1", "Year 2"];
 
-const newChild = () => ({
-  firstName: "", surname: "", dob: "", yearGroup: "", school: "", sessionId: "",
-  needs: "", insideLeg: "", photos: false,
+const newChild = (surname = "") => ({
+  firstName: "", surname, dob: "", yearGroup: "", yearAuto: false, school: "", sessionId: "",
+  needs: "", tall: false, photos: false,
 });
+
+// Age in whole years on a given date (both "YYYY-MM-DD").
+function ageOn(dob, isoDate) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dob || "") || !isoDate) return null;
+  const [y, m, d] = dob.split("-").map(Number);
+  const [ty, tm, td] = isoDate.split("-").map(Number);
+  let age = ty - y;
+  if (tm < m || (tm === m && td < d)) age -= 1;
+  return age;
+}
+
+// England's school years run 1 September to 31 August. Children start Reception
+// in the September after they turn 4. Worked out for the school year the club runs in.
+function yearGroupFor(dob, firstSessionDate) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dob || "") || !firstSessionDate) return "";
+  const [y, m] = dob.split("-").map(Number);
+  const [fy, fm] = firstSessionDate.split("-").map(Number);
+  const schoolYearStart = fm >= 9 ? fy : fy - 1;
+  const cohort = m >= 9 ? y + 1 : y;
+  const n = schoolYearStart - cohort - 4; // 0 = Reception
+  if (n <= -2) return "Not at school yet";
+  return { "-1": "Nursery", 0: "Reception", 1: "Year 1", 2: "Year 2" }[n] || "";
+}
+
+// Ask "tall for their age?" only for older children, who might need a bigger bike.
+function asksTall(child, firstSessionDate) {
+  const age = ageOn(child.dob, firstSessionDate);
+  return OLDER.includes(child.yearGroup) || (age !== null && age >= 5);
+}
 
 // Suggest the session whose year groups include the child's year group.
 function suggestSession(club, yearGroup) {
@@ -34,12 +63,25 @@ function Field({ label, hint, children, id }) {
 
 function ChildForm({ index, child, club, yearGroups, onChange, onRemove }) {
   const id = (name) => `child${index}-${name}`;
+  const firstDate = club.dates && club.dates[0];
+  const applyYear = (next, value) => {
+    next.yearGroup = value;
+    next.sessionId = suggestSession(club, value) || next.sessionId;
+    if (value === "Not at school yet") next.school = "";
+  };
   const set = (name) => (e) => {
     const value = e.target.type === "checkbox" ? e.target.checked : e.target.value;
     const next = { ...child, [name]: value };
     if (name === "yearGroup") {
-      next.sessionId = suggestSession(club, value) || child.sessionId;
-      if (value === "Not at school yet") next.school = "";
+      next.yearAuto = false; // the parent chose it, so don't change it again
+      applyYear(next, value);
+    }
+    if (name === "dob" && (!child.yearGroup || child.yearAuto)) {
+      const worked = yearGroupFor(value, firstDate);
+      if (worked) {
+        next.yearAuto = true;
+        applyYear(next, worked);
+      }
     }
     onChange(next);
   };
@@ -63,7 +105,8 @@ function ChildForm({ index, child, club, yearGroups, onChange, onRemove }) {
         <Field label="Date of birth" id={id("dob")}>
           <input id={id("dob")} type="date" value={child.dob} onChange={set("dob")} required />
         </Field>
-        <Field label="Year group" id={id("year")}>
+        <Field label="Year group" id={id("year")}
+          hint={child.yearAuto ? "Worked out from the date of birth. Change it if your child is in a different year." : null}>
           <select id={id("year")} value={child.yearGroup} onChange={set("yearGroup")} required>
             <option value="">Choose…</option>
             {yearGroups.map((y) => <option key={y} value={y}>{y}</option>)}
@@ -86,10 +129,14 @@ function ChildForm({ index, child, club, yearGroups, onChange, onRemove }) {
           ))}
         </select>
       </Field>
-      {OLDER.includes(child.yearGroup) && (
-        <Field label="Inside leg measurement (cm)" id={id("leg")} hint="So we bring the right size of bike. Measure from the floor to the crotch, without shoes.">
-          <input id={id("leg")} type="number" min="20" max="90" inputMode="numeric" value={child.insideLeg} onChange={set("insideLeg")} required />
-        </Field>
+      {asksTall(child, firstDate) && (
+        <label className="fw-check">
+          <input type="checkbox" checked={child.tall} onChange={set("tall")} />
+          <span>
+            {child.firstName || "My child"} is tall for their age.{" "}
+            <span className="fw-field__hint">We ask so the coach brings the right size of bike. We have some bigger bikes for taller children.</span>
+          </span>
+        </label>
       )}
       <Field label="Medical needs, allergies or additional needs" id={id("needs")} hint="Anything the coach should know to keep your child safe and help them enjoy the session. Leave blank if none.">
         <textarea id={id("needs")} rows="3" value={child.needs} onChange={set("needs")} />
@@ -197,7 +244,8 @@ function FreewheelerzBook() {
     setError("");
     setSending(true);
     try {
-      const res = await createBooking({ clubId: club.clubId, parent, emergency, children, agreeTerms: agree });
+      const sent = children.map(({ yearAuto, ...c }) => ({ ...c, tall: asksTall(c, club.dates[0]) && c.tall === true }));
+      const res = await createBooking({ clubId: club.clubId, parent, emergency, children: sent, agreeTerms: agree });
       if (res.ok && res.url) {
         window.location.assign(res.url);
         return;
@@ -310,7 +358,7 @@ function FreewheelerzBook() {
               />
             ))}
             {children.length < 6 && (
-              <button type="button" className="fw-button fw-button--secondary" onClick={() => setChildren([...children, newChild()])}>
+              <button type="button" className="fw-button fw-button--secondary" onClick={() => setChildren([...children, newChild(children[0].surname)])}>
                 + Add a brother or sister
               </button>
             )}
