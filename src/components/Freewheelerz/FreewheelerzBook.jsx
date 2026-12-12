@@ -222,7 +222,7 @@ function ChildForm({ index, child, club, yearGroups, onChange, onRemove, errors 
           </span>
         </label>
       )}
-      <Field label="Medical needs, allergies or additional needs" id={id("needs")} hint="Anything the coach should know to keep your child safe and help them enjoy the session. Leave blank if none.">
+      <Field label="Anything else we need to know" id={id("needs")} hint="Tell us anything we need to know about your child, such as any medical conditions we need to be aware of, allergies etc. Leave blank if none.">
         <textarea id={id("needs")} rows="3" value={child.needs} onChange={set("needs")} />
       </Field>
       <label className="fw-check">
