@@ -5,6 +5,7 @@ import content from "../../data/siteContent.json";
 import logo from "../../static/images/freewheelerz/freewheelerz-logo.webp";
 import { useFreewheelerzBody, FwFooter, FwTopBar, BrushStroke } from "./FwLayout";
 import { API_URL, PRERENDERING, confirmPayment } from "./bookingApi";
+import { clearDraft } from "./bookingDraft";
 
 const fw = content.freewheelerz;
 const email = fw.parentsEmail || content.contact.email;
@@ -28,7 +29,10 @@ function FreewheelerzBooked() {
     const check = () => {
       confirmPayment(sessionId)
         .then((r) => {
-          if (r.ok && r.status === "PAID") setState({ status: "paid", ref: r.bookingId, email: r.email });
+          if (r.ok && r.status === "PAID") {
+            clearDraft(); // booked: the saved form isn't needed any more
+            setState({ status: "paid", ref: r.bookingId, email: r.email });
+          }
           else if (r.ok && r.status === "HELD" && tries++ < 5) timer = setTimeout(check, 3000);
           else setState({ status: "unknown" });
         })

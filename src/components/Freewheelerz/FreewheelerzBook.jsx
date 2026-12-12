@@ -5,6 +5,7 @@ import content from "../../data/siteContent.json";
 import logo from "../../static/images/freewheelerz/freewheelerz-logo.webp";
 import { useFreewheelerzBody, FwFooter, FwTopBar, BrushStroke } from "./FwLayout";
 import { API_URL, PRERENDERING, getSessions, createBooking, cancelHold, money } from "./bookingApi";
+import { loadDraft, saveDraft, clearDraft } from "./bookingDraft";
 
 const fw = content.freewheelerz;
 const email = fw.parentsEmail || content.contact.email;
@@ -114,6 +115,7 @@ function FreewheelerzBook() {
   const { search } = useLocation();
   const params = new URLSearchParams(search);
   const cancelled = params.get("cancelled");
+  const cameBack = params.get("back") === "1";
   // Shown only after the page has loaded, so it matches the pre-rendered page.
   const [showCancelled, setShowCancelled] = useState(false);
 
@@ -125,6 +127,41 @@ function FreewheelerzBook() {
   const [agree, setAgree] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  // Part-filled forms are kept on the parent's device (see bookingDraft.js).
+  const [restoredDraft, setRestoredDraft] = useState(false);
+  const [draftReady, setDraftReady] = useState(false);
+
+  useEffect(() => {
+    if (PRERENDERING) return;
+    const d = loadDraft();
+    if (d) {
+      if (d.parent) setParent({ name: "", email: "", mobile: "", ...d.parent });
+      if (d.emergency) setEmergency({ name: "", phone: "", ...d.emergency });
+      if (Array.isArray(d.children) && d.children.length) {
+        setChildren(d.children.slice(0, 6).map((c) => ({ ...newChild(), ...c })));
+      }
+      if (d.agree === true) setAgree(true);
+      setRestoredDraft(true);
+    }
+    setDraftReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!draftReady) return;
+    const typed = Object.values(parent).some(Boolean) || Object.values(emergency).some(Boolean) ||
+      children.some((c) => c.firstName || c.surname || c.dob || c.yearGroup || c.school || c.needs);
+    if (typed) saveDraft({ parent, emergency, children, agree });
+  }, [draftReady, parent, emergency, children, agree]);
+
+  function startAgain() {
+    clearDraft();
+    setParent({ name: "", email: "", mobile: "" });
+    setEmergency({ name: "", phone: "" });
+    setChildren([newChild()]);
+    setAgree(false);
+    setRestoredDraft(false);
+    setError("");
+  }
 
   useEffect(() => {
     if (!API_URL || PRERENDERING) return;
@@ -138,6 +175,13 @@ function FreewheelerzBook() {
   }, [cancelled]);
 
   const club = data && data.clubs[0];
+
+  // Coming back from the terms or privacy page: jump to the tick box they were on.
+  useEffect(() => {
+    if (!club || !cameBack) return;
+    const box = document.getElementById("fw-agree");
+    if (box) box.scrollIntoView({ block: "center" });
+  }, [club, cameBack]);
 
   const total = useMemo(() => {
     if (!club) return 0;
@@ -198,6 +242,13 @@ function FreewheelerzBook() {
         )}
 
         {!notOpen && !data && <p>Loading sessions and places…</p>}
+
+        {club && restoredDraft && (
+          <p className="fw-alert">
+            We've kept the details you'd already filled in.{" "}
+            <button type="button" className="fw-link-button" onClick={startAgain}>Start again</button>
+          </p>
+        )}
 
         {club && (
           <form onSubmit={submit} noValidate={false}>
@@ -272,12 +323,12 @@ function FreewheelerzBook() {
                 The first child is {money(club.sessions[0].pricePerSession)} a session; brothers and sisters are{" "}
                 {money(club.sessions[0].siblingPricePerSession)} a session. You pay for the whole block.
               </p>
-              <label className="fw-check">
+              <label className="fw-check" id="fw-agree">
                 <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} required />
                 <span>
-                  I agree to the <Link to="/freewheelerz/terms" target="_blank">booking terms</Link> and have read the{" "}
-                  <Link to="/freewheelerz/privacy" target="_blank">privacy notice</Link>, including how medical
-                  information is used.
+                  I agree to the <Link to="/freewheelerz/terms?from=book">booking terms</Link> and have read the{" "}
+                  <Link to="/freewheelerz/privacy?from=book">privacy notice</Link>, including how medical
+                  information is used. Your details are kept while you read them.
                 </span>
               </label>
               {error && <p className="fw-alert fw-alert--error" role="alert">{error}</p>}

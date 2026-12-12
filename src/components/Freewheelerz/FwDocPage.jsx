@@ -1,16 +1,30 @@
-import React from "react";
-import { Link } from "react-router-dom";
+import React, { useEffect, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import Seo from "../Seo";
 import logo from "../../static/images/freewheelerz/freewheelerz-logo.webp";
 import { useFreewheelerzBody, FwFooter, FwTopBar, BrushStroke } from "./FwLayout";
 import { richText, inline } from "./richText";
+import { hasDraft } from "./bookingDraft";
 
 // Shared layout for the Freewheelerz text pages (privacy notice, booking terms).
 function FwDocPage({ seoTitle, seoDescription, heading, updated, body }) {
   useFreewheelerzBody();
+  const { search } = useLocation();
+  // If the parent has a booking on the go, give them an obvious way back to it.
+  // Worked out after the page loads, so it matches the pre-rendered page.
+  const [booking, setBooking] = useState(false);
+  useEffect(() => {
+    setBooking(new URLSearchParams(search).get("from") === "book" || hasDraft());
+  }, [search]);
+
+  const backToBooking = (
+    <Link to="/freewheelerz/book?back=1" className="fw-button fw-doc__to-booking">
+      <i className="fas fa-arrow-left" aria-hidden="true"></i> Back to your booking
+    </Link>
+  );
 
   return (
-    <div className="fw-page fw-page--doc">
+    <div className={`fw-page fw-page--doc${booking ? " fw-page--with-booking-bar" : ""}`}>
       <Seo title={seoTitle} description={seoDescription} />
       <FwTopBar />
       <header className="fw-doc-head">
@@ -21,6 +35,7 @@ function FwDocPage({ seoTitle, seoDescription, heading, updated, body }) {
       </header>
 
       <main className="fw-doc">
+        {booking && <p className="fw-doc__booking-bar">{backToBooking}</p>}
         <h1 className="fw-heading">{heading}</h1>
         {updated && <p className="fw-doc__updated">{inline(updated)}</p>}
         {richText(body)}

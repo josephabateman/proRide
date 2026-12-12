@@ -428,3 +428,27 @@
 }
 .fw-form__total { background: #f5fbfe; }
 .fw-form__total p strong { font-size: 1.35rem; color: var(--fw-navy); }
+
+/* "Back to your booking" on the terms and privacy pages: pinned to the bottom of the screen */
+.fw-doc__booking-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  margin: 0;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: 0 -3px 12px rgba(4, 51, 84, 0.15);
+}
+.fw-page--with-booking-bar { padding-bottom: 90px; }
+.fw-page .fw-doc__to-booking {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 1.2rem;
+  padding: 12px 20px;
+  box-shadow: 0 5px 0 #d9a400;
+  text-decoration: none;
+}
