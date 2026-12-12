@@ -456,3 +456,42 @@
 /* Date of birth that can't be right (e.g. wrong year) */
 .fw-page .fw-field__error, .fw-field__error { margin: 6px 0 0; color: #a3161a; font-weight: 600; font-size: 0.95rem; }
 .fw-field input[aria-invalid="true"] { border-color: #a3161a; box-shadow: 0 0 0 2px rgba(163, 22, 26, 0.2); }
+
+/* Booking form buttons: the standard checkout style (48px tall, full width on
+   phones, solid brand colour, small rounded corners), not the big flyer-style
+   yellow button used on the main page. */
+.fw-pay-button,
+.fw-add-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 420px;
+  min-height: 48px;
+  margin: 14px auto;
+  padding: 12px 20px;
+  border-radius: 8px;
+  font-family: 'Inter', sans-serif;
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.fw-pay-button {
+  background: var(--fw-navy);
+  color: #fff;
+  border: 0;
+}
+.fw-pay-button:hover { background: #0a4a78; }
+.fw-pay-button:disabled { background: #6b8296; cursor: wait; }
+.fw-pay-button i { font-size: 0.9em; }
+.fw-add-button {
+  background: #fff;
+  color: var(--fw-navy);
+  border: 2px solid #c9dbe7;
+}
+.fw-add-button:hover { border-color: var(--fw-navy); }
+.fw-pay-button:focus-visible,
+.fw-add-button:focus-visible { outline: 3px solid var(--fw-yellow); outline-offset: 3px; }

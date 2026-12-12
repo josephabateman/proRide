@@ -396,7 +396,7 @@ function FreewheelerzBook() {
               />
             ))}
             {children.length < 6 && (
-              <button type="button" className="fw-button fw-button--secondary" onClick={() => setChildren([...children, newChild(children[0].surname)])}>
+              <button type="button" className="fw-add-button" onClick={() => setChildren([...children, newChild(children[0].surname)])}>
                 + Add a brother or sister
               </button>
             )}
@@ -418,8 +418,10 @@ function FreewheelerzBook() {
                 </span>
               </label>
               {error && <p className="fw-alert fw-alert--error" role="alert">{error}</p>}
-              <button type="submit" className="fw-button" disabled={sending}>
-                {sending ? "Please wait…" : "Continue to payment"}
+              <button type="submit" className="fw-pay-button" disabled={sending}>
+                {sending ? "Please wait…" : (
+                  <><i className="fas fa-lock" aria-hidden="true"></i> Continue to secure payment</>
+                )}
               </button>
               <p className="fw-field__hint">
                 You'll pay securely on Stripe's payment page. Your places are held for 30 minutes while you pay.
