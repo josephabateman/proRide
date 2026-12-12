@@ -69,9 +69,12 @@ function asksTall(child, firstSessionDate) {
   return OLDER.includes(child.yearGroup) || (age !== null && age >= 5);
 }
 
-// Suggest the session whose year groups include the child's year group.
+// Suggest a session: the one that usually suits the child's year group, or, if
+// that's full, any session with places. Parents can pick either: ability matters
+// more than age, and both sessions need filling.
 function suggestSession(club, yearGroup) {
-  const match = club.sessions.find((s) => s.yearGroups.includes(yearGroup) && s.open);
+  const match = club.sessions.find((s) => s.yearGroups.includes(yearGroup) && s.open) ||
+    club.sessions.find((s) => s.open);
   return match ? match.sessionId : "";
 }
 
@@ -155,7 +158,7 @@ function ChildForm({ index, child, club, yearGroups, onChange, onRemove }) {
           <input id={id("school")} value={child.school} onChange={set("school")} required />
         </Field>
       )}
-      <Field label="Session" id={id("session")} hint={child.yearGroup ? "We've suggested a session from the year group. You can change it." : null}>
+      <Field label="Session" id={id("session")} hint={child.yearGroup ? "We've suggested a session, but your child can join either. Choose the time that suits you best." : null}>
         <select id={id("session")} value={child.sessionId} onChange={set("sessionId")} required>
           <option value="">Choose…</option>
           {club.sessions.map((s) => (
@@ -298,7 +301,7 @@ function FreewheelerzBook() {
 
   return (
     <div className="fw-page fw-page--doc">
-      <Seo title="Book Freewheelerz | Pro Ride Coaching" description="Book a place at Freewheelerz, Pro Ride Coaching's balance bike club for ages 3–6." noindex />
+      <Seo title="Book Freewheelerz | Pro Ride Coaching" description="Book a place at Freewheelerz, Pro Ride Coaching's balance bike classes for toddlers and young children." noindex />
       <FwTopBar />
       <header className="fw-doc-head">
         <Link to="/freewheelerz" className="fw-doc-head__logo">

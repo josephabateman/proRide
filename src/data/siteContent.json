@@ -258,14 +258,14 @@
     "interestFormLink": "",
     "interestButton": "Register your interest",
     "interestNote": "Booking opens soon. Register your interest now and we'll email you first when places go live.",
-    "interestEmailBody": "Hi,\n\nPlease let me know when booking opens.\n\nMy name:\nMy child's age:\nWhich session (1: ages 3–4, or 2: ages 4–6):\n\nThanks",
+    "interestEmailBody": "Hi,\n\nPlease let me know when booking opens.\n\nMy name:\nMy child's age:\nWhich session suits you (1: 3.30pm, or 2: 4.15pm):\n\nThanks",
     "bookButton": "Book now",
     "bookingLink": "/freewheelerz/book",
     "bookingApiUrl": "https://script.google.com/macros/s/AKfycbwmHbPZ5VkTXqdIsG_4oJ460IzSwxcuqDA0E_94v77JymXlrb5HTuqENpJ8R5CwmUFl/exec",
     "parentsEmail": "freewheelerzclub@gmail.com",
     "topBarText": "A Pro Ride Coaching club",
     "topBarLink": "Visit Pro Ride",
-    "tagline": "Weekly balance bike club for ages 3–6",
+    "tagline": "Weekly balance bike classes for toddlers and young children",
     "strapline": "Give your little one a confident start on two wheels!",
     "intro": "Fun, friendly weekly sessions where children learn balance, steering and confidence on a balance bike, led by Pro Ride Coaching, who run balance bike days in primary schools.",
     "clubs": [
@@ -280,13 +280,13 @@
           {
             "name": "Session 1",
             "time": "3.30–4.10pm",
-            "ages": "Ages 3–4 (pre-schoolers and Nursery)",
+            "ages": "Usually suits younger riders: pre-schoolers and Nursery (from 2½)",
             "places": "Up to 15 children"
           },
           {
             "name": "Session 2",
             "time": "4.15–4.55pm",
-            "ages": "Ages 4–6 (Reception and Year 1)",
+            "ages": "Usually suits older riders: Reception and Year 1",
             "places": "Up to 15 children"
           }
         ],
@@ -296,7 +296,8 @@
     ],
     "sessionNotes": [
       "Bikes and helmets provided, so there's nothing to buy",
-      "Children must be accompanied by an adult"
+      "Children must be accompanied by an adult",
+      "Book whichever session suits you best: how confident a rider your child is matters more than their age"
     ],
     "trustHeading": "Why parents trust Pro Ride",
     "trustPoints": [
