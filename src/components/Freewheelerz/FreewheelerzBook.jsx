@@ -69,12 +69,10 @@ function asksTall(child, firstSessionDate) {
   return OLDER.includes(child.yearGroup) || (age !== null && age >= 5);
 }
 
-// Suggest a session: the one that usually suits the child's year group, or, if
-// that's full, any session with places. Parents can pick either: ability matters
-// more than age, and both sessions need filling.
+// Suggest the session for the child's year group (Session 1 younger, Session 2 older).
+// Parents can still choose the other one.
 function suggestSession(club, yearGroup) {
-  const match = club.sessions.find((s) => s.yearGroups.includes(yearGroup) && s.open) ||
-    club.sessions.find((s) => s.open);
+  const match = club.sessions.find((s) => s.yearGroups.includes(yearGroup) && s.open);
   return match ? match.sessionId : "";
 }
 
@@ -158,7 +156,7 @@ function ChildForm({ index, child, club, yearGroups, onChange, onRemove }) {
           <input id={id("school")} value={child.school} onChange={set("school")} required />
         </Field>
       )}
-      <Field label="Session" id={id("session")} hint={child.yearGroup ? "We've suggested a session, but your child can join either. Choose the time that suits you best." : null}>
+      <Field label="Session" id={id("session")} hint={child.yearGroup ? "We've suggested a session from the year group. You can change it." : null}>
         <select id={id("session")} value={child.sessionId} onChange={set("sessionId")} required>
           <option value="">Choose…</option>
           {club.sessions.map((s) => (
