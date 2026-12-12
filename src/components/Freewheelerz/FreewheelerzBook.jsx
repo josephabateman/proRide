@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import Seo from "../Seo";
 import content from "../../data/siteContent.json";
@@ -39,6 +39,18 @@ function yearGroupFor(dob, firstSessionDate) {
   return { "-1": "Nursery", 0: "Reception", 1: "Year 1", 2: "Year 2" }[n] || "";
 }
 
+// Catch a mistyped year of birth (e.g. 2026 instead of 2022). Freewheelerz is for
+// ages 3-6, so anything outside 2-7 at the first session is almost certainly a typo.
+function dobProblem(child, firstSessionDate) {
+  const age = ageOn(child.dob, firstSessionDate);
+  if (age === null) return "";
+  const who = child.firstName || "your child";
+  if (child.dob > firstSessionDate) return "That date is after the club starts. Please check the year of birth.";
+  if (age < 2) return `That would make ${who} under 2 at the first session. Please check the year of birth.`;
+  if (age > 7) return `That would make ${who} ${age} at the first session. Freewheelerz is for ages 3 to 6, so please check the year of birth.`;
+  return "";
+}
+
 // Ask "tall for their age?" only for older children, who might need a bigger bike.
 function asksTall(child, firstSessionDate) {
   const age = ageOn(child.dob, firstSessionDate);
@@ -64,6 +76,13 @@ function Field({ label, hint, children, id }) {
 function ChildForm({ index, child, club, yearGroups, onChange, onRemove }) {
   const id = (name) => `child${index}-${name}`;
   const firstDate = club.dates && club.dates[0];
+  const age = ageOn(child.dob, firstDate);
+  const problem = dobProblem(child, firstDate);
+  const dobRef = useRef(null);
+  // Stops the form going to payment, and the phone shows the message, until the date is fixed.
+  useEffect(() => {
+    if (dobRef.current) dobRef.current.setCustomValidity(problem);
+  }, [problem]);
   const applyYear = (next, value) => {
     next.yearGroup = value;
     next.sessionId = suggestSession(club, value) || next.sessionId;
@@ -103,10 +122,16 @@ function ChildForm({ index, child, club, yearGroups, onChange, onRemove }) {
       </div>
       <div className="fw-form__row">
         <Field label="Date of birth" id={id("dob")}>
-          <input id={id("dob")} type="date" value={child.dob} onChange={set("dob")} required />
+          <input id={id("dob")} ref={dobRef} type="date" value={child.dob} onChange={set("dob")} required
+            aria-invalid={problem ? "true" : undefined} aria-describedby={id("dob-note")} />
+          {problem ? (
+            <p className="fw-field__error" id={id("dob-note")} role="alert">{problem}</p>
+          ) : age !== null ? (
+            <p className="fw-field__hint" id={id("dob-note")}>Age at the first session: {age}</p>
+          ) : null}
         </Field>
         <Field label="Year group" id={id("year")}
-          hint={child.yearAuto ? "Worked out from the date of birth. Change it if your child is in a different year." : null}>
+          hint={child.yearAuto && !problem ? "Worked out from the date of birth. Change it if your child is in a different year." : null}>
           <select id={id("year")} value={child.yearGroup} onChange={set("yearGroup")} required>
             <option value="">Choose…</option>
             {yearGroups.map((y) => <option key={y} value={y}>{y}</option>)}

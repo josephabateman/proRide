@@ -452,3 +452,7 @@
   box-shadow: 0 5px 0 #d9a400;
   text-decoration: none;
 }
+
+/* Date of birth that can't be right (e.g. wrong year) */
+.fw-page .fw-field__error, .fw-field__error { margin: 6px 0 0; color: #a3161a; font-weight: 600; font-size: 0.95rem; }
+.fw-field input[aria-invalid="true"] { border-color: #a3161a; box-shadow: 0 0 0 2px rgba(163, 22, 26, 0.2); }
