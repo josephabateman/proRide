@@ -507,3 +507,8 @@
 .fw-error-summary ul { margin: 0; padding-left: 20px; }
 .fw-error-summary li { margin: 4px 0; }
 .fw-page .fw-error-summary a { color: #a3161a; font-weight: 600; text-decoration: underline; }
+.fw-page .fw-cost, .fw-page .fw-cost li { list-style: none; }
+.fw-page .fw-cost { padding-left: 0; }
+.fw-cost { margin: 8px 0 6px; padding: 0; color: var(--fw-navy); }
+.fw-page .fw-cost li { margin: 0; padding: 6px 0; border-bottom: 1px solid #d8e8f2; }
+.fw-cost li:last-child { border-bottom: 0; }

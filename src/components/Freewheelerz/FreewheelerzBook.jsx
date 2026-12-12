@@ -468,10 +468,21 @@ function FreewheelerzBook() {
               <p>
                 <strong>Total: {money(total)}</strong>
               </p>
-              <p className="fw-field__hint">
-                The first child is {money(club.sessions[0].pricePerSession)} a session; brothers and sisters are{" "}
-                {money(club.sessions[0].siblingPricePerSession)} a session. You pay for the whole block.
-              </p>
+              <ul className="fw-cost">
+                <li>
+                  First child{children[0].firstName.trim() ? ` (${children[0].firstName.trim()})` : ""}:{" "}
+                  {money(club.sessions[0].pricePerSession)} a session
+                </li>
+                <li>
+                  Second and subsequent children
+                  {children.slice(1).some((c) => c.firstName.trim())
+                    ? ` (${children.slice(1).map((c) => c.firstName.trim()).filter(Boolean).join(", ")})`
+                    : ""}
+                  : {money(club.sessions[0].siblingPricePerSession)} a session
+                </li>
+                <li>Number of sessions in block: {club.sessions[0].sessions}</li>
+              </ul>
+              <p className="fw-field__hint">Payment is for the whole block.</p>
               <div className={errors["fw-agree-box"] ? "fw-check--error" : undefined}>
               {errors["fw-agree-box"] && (
                 <p className="fw-field__error" id="fw-agree-error">{errors["fw-agree-box"]}</p>
