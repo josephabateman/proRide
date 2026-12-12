@@ -39,14 +39,17 @@ function yearGroupFor(dob, firstSessionDate) {
   return { "-1": "Nursery", 0: "Reception", 1: "Year 1", 2: "Year 2" }[n] || "";
 }
 
-// Catch a mistyped year of birth (e.g. 2026 instead of 2022). Freewheelerz is for
-// ages 3-6, so anything outside 2-7 at the first session is almost certainly a typo.
+// Freewheelerz is for ages 3-6 (Year 2 children can be 7). Catches a mistyped year
+// of birth (e.g. 2026 instead of 2022) and children too young to take part.
 function dobProblem(child, firstSessionDate) {
   const age = ageOn(child.dob, firstSessionDate);
   if (age === null) return "";
   const who = child.firstName || "your child";
   if (child.dob > firstSessionDate) return "That date is after the club starts. Please check the year of birth.";
-  if (age < 2) return `That would make ${who} under 2 at the first session. Please check the year of birth.`;
+  if (age < 3) {
+    return `Children need to be at least 3 at the first session to take part. That date would make ${who} ` +
+      `${age < 1 ? "under 1" : age}. Please check the year of birth.`;
+  }
   if (age > 7) return `That would make ${who} ${age} at the first session. Freewheelerz is for ages 3 to 6, so please check the year of birth.`;
   return "";
 }
