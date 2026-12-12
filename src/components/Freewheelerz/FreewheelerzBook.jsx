@@ -39,18 +39,27 @@ function yearGroupFor(dob, firstSessionDate) {
   return { "-1": "Nursery", 0: "Reception", 1: "Year 1", 2: "Year 2" }[n] || "";
 }
 
-// Freewheelerz is for ages 3-6 (Year 2 children can be 7). Catches a mistyped year
-// of birth (e.g. 2026 instead of 2022) and children too young to take part.
+// Age in whole months on a given date.
+function monthsOn(dob, isoDate) {
+  const [y, m, d] = dob.split("-").map(Number);
+  const [ty, tm, td] = isoDate.split("-").map(Number);
+  return (ty - y) * 12 + (tm - m) - (td < d ? 1 : 0);
+}
+
+// Children can start from 2 and a half (Phil has coached that age before); the
+// oldest are in Year 2, so up to 7. Also catches a mistyped year of birth
+// (e.g. 2026 instead of 2022).
+const MIN_MONTHS = 30;
 function dobProblem(child, firstSessionDate) {
   const age = ageOn(child.dob, firstSessionDate);
   if (age === null) return "";
   const who = child.firstName || "your child";
   if (child.dob > firstSessionDate) return "That date is after the club starts. Please check the year of birth.";
-  if (age < 3) {
-    return `Children need to be at least 3 at the first session to take part. That date would make ${who} ` +
-      `${age < 1 ? "under 1" : age}. Please check the year of birth.`;
+  if (monthsOn(child.dob, firstSessionDate) < MIN_MONTHS) {
+    return `Children need to be at least 2½ at the first session to take part. That date would make ${who} ` +
+      `${age < 1 ? "under 1" : age < 2 ? "1" : "under 2½"}. Please check the year of birth.`;
   }
-  if (age > 7) return `That would make ${who} ${age} at the first session. Freewheelerz is for ages 3 to 6, so please check the year of birth.`;
+  if (age > 7) return `That would make ${who} ${age} at the first session. Freewheelerz is for children up to Year 2, so please check the year of birth.`;
   return "";
 }
 
