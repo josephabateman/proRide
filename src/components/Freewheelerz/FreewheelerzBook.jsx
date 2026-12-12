@@ -104,7 +104,7 @@ function findProblems({ parent, emergency, children, agree, club }) {
     add(id("surname"), c.surname.trim() ? "" : "Enter the child's surname.", where);
     add(id("dob"), c.dob ? dobProblem(c, firstDate) : "Enter the date of birth.", where);
     add(id("year"), c.yearGroup ? "" : "Choose a year group.", where);
-    if (atSchool) add(id("school"), c.school.trim() ? "" : "Enter the school or nursery.", where);
+    if (atSchool) add(id("school"), c.school.trim() ? "" : "Enter the name of the school or nursery.", where);
     add(id("session"), c.sessionId ? "" : "Choose a session.", where);
   });
   add("fw-agree-box", agree ? "" : "Tick the box to agree to the booking terms.");
@@ -198,7 +198,7 @@ function ChildForm({ index, child, club, yearGroups, onChange, onRemove, errors 
         </Field>
       </div>
       {atSchool && (
-        <Field label="School or nursery" id={id("school")} error={err("school")}>
+        <Field label="Name of school or nursery" id={id("school")} error={err("school")}>
           <input id={id("school")} value={child.school} onChange={set("school")} required />
         </Field>
       )}
