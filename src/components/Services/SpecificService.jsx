@@ -3,6 +3,27 @@ import ScrollToTop from "react-scroll-to-top";
 import { Accordion, Container, Row, Col, Image } from "react-bootstrap";
 import { Link } from "react-router-dom";
 import Seo from "../Seo";
+import fwPhoto from "../../static/images/freewheelerz/balance-bike-outdoor.webp";
+import fwLogo from "../../static/images/freewheelerz/freewheelerz-logo.webp";
+
+// Freewheelerz panel: the club photo and logo, a short pitch and a button to the Freewheelerz page.
+function FreewheelerzPanel({ heading, text }) {
+  return (
+    <aside className="fw-promo" aria-label="Freewheelerz">
+      <Link to="/freewheelerz" className="fw-promo__photo" tabIndex={-1} aria-hidden="true">
+        <img src={fwPhoto} alt="" width="1100" height="1265" loading="lazy" />
+      </Link>
+      <div className="fw-promo__body">
+        <img className="fw-promo__logo" src={fwLogo} alt="Freewheelerz" width="900" height="153" loading="lazy" />
+        <h2 className="fw-promo__heading">{heading}</h2>
+        <p className="fw-promo__text">{text}</p>
+        <Link to="/freewheelerz" className="button fw-promo__button">
+          Find out about Freewheelerz
+        </Link>
+      </div>
+    </aside>
+  );
+}
 
 function SpecificService(props) {
   useEffect(() => {
@@ -120,6 +141,10 @@ function SpecificService(props) {
                 ""
               )}
             </div>
+
+            {props.freewheelerzHeading && props.freewheelerzText ? (
+              <FreewheelerzPanel heading={props.freewheelerzHeading} text={props.freewheelerzText} />
+            ) : null}
           </Col>
         </Row>
       </Container>

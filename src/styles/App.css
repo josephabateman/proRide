@@ -443,6 +443,34 @@ button.button:hover,
   gap: 0.6rem;
 }
 .service-detail__downloads .button { margin: 0; }
+
+/* Freewheelerz panel on the School Clubs and Balance Bike Days pages */
+.fw-promo {
+  max-width: 380px;
+  margin: 1.8rem auto 0;
+  background: #fff;
+  border: 1px solid var(--pr-line);
+  border-top: 5px solid #2C9D3D;
+  border-radius: var(--pr-radius);
+  box-shadow: var(--pr-shadow-sm);
+  overflow: hidden;
+  text-align: left;
+}
+.fw-promo__photo { display: block; }
+.fw-promo__photo img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  object-position: 50% 8%;
+}
+.fw-promo__body { padding: 1.2rem 1.4rem 0.6rem; }
+.fw-promo__logo { display: block; width: 190px; max-width: 70%; height: auto; margin: 0 0 0.7rem; }
+.fw-promo__heading { font-size: 1.25rem; font-weight: 700; margin: 0 0 0.5rem; color: #043354; }
+.fw-promo__text { color: var(--pr-muted); font-size: 0.98rem; line-height: 1.6; margin: 0; }
+a.button.fw-promo__button { margin: 1rem 0 1rem; background: #043354; }
+a.button.fw-promo__button:hover { background: #2C9D3D; }
 .service-detail__body {
   background: #fff;
   border: 1px solid var(--pr-line);

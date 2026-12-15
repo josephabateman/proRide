@@ -168,6 +168,8 @@ function App() {
                 flyer={service.flyer}
                 flyer2={service.flyer2}
                 extraLink={service.extraLink}
+                freewheelerzHeading={service.freewheelerzHeading}
+                freewheelerzText={service.freewheelerzText}
                 flyerLabel={service.flyerLabel}
               />
             </Route>

@@ -54,7 +54,6 @@ const assets = [
     tile: fileName(tile, "after school clubs.jpg"),
     flyer: fileName(flyers, "School Clubs flyer.pdf"),
     img: fileName(specificServiceImages, "limbo_boy_2.jpg"),
-    extraLink: { to: "/freewheelerz", label: "Freewheelerz balance bike clubs" },
   },
   {
     // No page of its own: links straight to the CPD & Equipment page.
@@ -93,6 +92,9 @@ const servicesData = content.services.map((s, i) => ({
   header: s.header,
   text1: renderContent(s.body),
   text2: s.body2 ? renderContent(s.body2) : undefined,
+  // Freewheelerz panel (photo, text and button) shown beside the text when both are filled in.
+  freewheelerzHeading: s.freewheelerzHeading,
+  freewheelerzText: s.freewheelerzText,
   ...(assets[i] || {}),
 }));
 
