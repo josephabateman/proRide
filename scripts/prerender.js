@@ -21,7 +21,13 @@ const NOT_FOUND_PROBE = "/__prerender-404__";
 
 // Pages that aren't linked from the rest of the site (people reach them from
 // a flyer's QR code), so the crawl has to be told about them.
-const EXTRA_ROUTES = ["/freewheelerz", "/freewheelerz/book", "/freewheelerz/booked"];
+const fwClubs = (require("../src/data/siteContent.json").freewheelerz.clubs || []).filter((c) => c.slug);
+const EXTRA_ROUTES = [
+  "/freewheelerz",
+  ...fwClubs.map((c) => `/freewheelerz/${String(c.slug).toLowerCase()}`),
+  "/freewheelerz/book",
+  "/freewheelerz/booked",
+];
 
 // Pages that are deliberately kept out of search results (noindex) but still
 // need their own static file: the booking form and the page parents land on

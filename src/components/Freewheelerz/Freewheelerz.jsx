@@ -1,4 +1,5 @@
 import React from "react";
+import { Link, Redirect, useParams } from "react-router-dom";
 import Seo from "../Seo";
 import content from "../../data/siteContent.json";
 import logo from "../../static/images/freewheelerz/freewheelerz-logo.webp";
@@ -15,8 +16,12 @@ const email = fw.parentsEmail || content.contact.email;
 //   "interest" -> "Register your interest", linking to the Google Form
 //                 (or to an email, until the form link is filled in)
 //   "book"     -> "Book now", linking to the booking form
+function bookingOpen() {
+  return String(fw.buttonMode).trim().toLowerCase() === "book";
+}
+
 function mainButton() {
-  if (String(fw.buttonMode).trim().toLowerCase() === "book") {
+  if (bookingOpen()) {
     return { label: fw.bookButton, href: fw.bookingLink, external: false };
   }
   const href =
@@ -82,7 +87,7 @@ function Club({ club, button }) {
       </div>
 
       <div className="fw-cta">
-        {String(fw.buttonMode).trim().toLowerCase() !== "book" && fw.interestNote && (
+        {!bookingOpen() && fw.interestNote && (
           <p className="fw-cta__note">{fw.interestNote}</p>
         )}
         <a
@@ -100,89 +105,265 @@ function Club({ club, button }) {
   );
 }
 
+// Clubs only get a page once they have a web address name (slug) in /admin.
+const clubs = (fw.clubs || []).filter((c) => c.slug);
+// Club type in /admin: "community" (open to all families) or anything else = an after-school club.
+const isCommunity = (c) => String(c.type || "").trim().toLowerCase() === "community";
+const schoolClubs = clubs.filter((c) => !isCommunity(c));
+const communityClubs = clubs.filter(isCommunity);
+
+function communityInterestLink() {
+  if (fw.communityFormLink) return { href: fw.communityFormLink, external: true };
+  return {
+    href:
+      `mailto:${email}?subject=${encodeURIComponent("Freewheelerz: community clubs")}` +
+      `&body=${encodeURIComponent(fw.communityEmailBody || "")}`,
+    external: false,
+  };
+}
+
+function Hero({ tagline }) {
+  return (
+    <header className="fw-hero">
+      <div className="fw-hero__text">
+        <h1 className="fw-title">
+          <img src={logo} alt="Freewheelerz" width="900" height="153" />
+        </h1>
+        <BrushStroke className="fw-title__brush" />
+        <p className="fw-tagline">{tagline}</p>
+        <p className="fw-strapline">{fw.strapline}</p>
+      </div>
+      <div className="fw-hero__photo">
+        <img
+          src={photo}
+          alt="A smiling child in a helmet riding a balance bike in a school playground"
+          width="1100"
+          height="1265"
+        />
+      </div>
+      <p className="fw-intro">{fw.intro}</p>
+    </header>
+  );
+}
+
+function TrustSection() {
+  return (
+    <section className="fw-section">
+      <h2 className="fw-heading">{fw.trustHeading}</h2>
+      <ul className="fw-trust">
+        {fw.trustPoints.map((t) => (
+          <li key={t.text}>
+            <span className="fw-trust__icon" aria-hidden="true">
+              <i className={`fas fa-${t.icon}`}></i>
+            </span>
+            {t.text}
+          </li>
+        ))}
+      </ul>
+      {fw.trustLinkText && (
+        <p className="fw-trust__more">
+          <a href={fw.trustLinkUrl || "/"}>
+            {fw.trustLinkText} <i className="fas fa-arrow-right" aria-hidden="true"></i>
+          </a>
+        </p>
+      )}
+    </section>
+  );
+}
+
+function WearSection() {
+  return (
+    <section className="fw-section fw-wear">
+      <h2 className="fw-heading">{fw.wearHeading}</h2>
+      <p>
+        <i className="fas fa-shirt" aria-hidden="true"></i> {fw.wearText}
+      </p>
+    </section>
+  );
+}
+
+// Questions only appear once an answer has been added in /admin.
+function QuestionsSection() {
+  const answered = (fw.questions || []).filter((item) => item.q && item.a);
+  if (answered.length === 0) return null;
+  return (
+    <section className="fw-section">
+      <h2 className="fw-heading">{fw.questionsHeading}</h2>
+      <div className="fw-faq">
+        {answered.map((item) => (
+          <details key={item.q}>
+            <summary>{item.q}</summary>
+            <p>{inline(item.a)}</p>
+          </details>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function ClubCard({ club }) {
+  return (
+    <li className="fw-clubcard">
+      <div className="fw-clubcard__head">
+        <h3 className="fw-clubcard__name">{club.venue || club.name}</h3>
+        <span className={`fw-clubcard__badge${bookingOpen() ? " fw-clubcard__badge--open" : ""}`}>
+          {bookingOpen() ? "Booking open" : "Booking opens soon"}
+        </span>
+      </div>
+      <ul className="fw-clubcard__facts">
+        {club.day && (
+          <li>
+            <i className="fas fa-calendar-day" aria-hidden="true"></i> {club.day}
+          </li>
+        )}
+        {club.dates && (
+          <li>
+            <i className="fas fa-calendar-days" aria-hidden="true"></i> {club.dates}
+          </li>
+        )}
+        {club.whoCanCome && (
+          <li>
+            <i className="fas fa-children" aria-hidden="true"></i> {club.whoCanCome}
+          </li>
+        )}
+      </ul>
+      <Link to={`/freewheelerz/${club.slug}`} className="fw-button fw-clubcard__button">
+        {fw.clubButton || "Find out more"} <i className="fas fa-arrow-right" aria-hidden="true"></i>
+      </Link>
+    </li>
+  );
+}
+
+// proridecoaching.co.uk/freewheelerz: what Freewheelerz is, and where it runs.
 function Freewheelerz() {
   useFreewheelerzBody();
-  const button = mainButton();
-  const club = fw.clubs[0] || {};
-  const answered = (fw.questions || []).filter((item) => item.q && item.a);
 
   return (
     <div className="fw-page">
       <Seo
-        title={`Freewheelerz | After-school balance bike club for young children${club.venue ? ` at ${club.venue}` : ""}`}
+        title="Freewheelerz | After-school balance bike clubs for young children"
+        description={fw.intro}
+        image={photo}
+      />
+
+      <FwTopBar />
+      <Hero tagline={fw.tagline} />
+
+      <main className="fw-main">
+        <section className="fw-section fw-section--first" aria-labelledby="fw-clubs-heading">
+          <h2 className="fw-heading" id="fw-clubs-heading">{fw.clubsHeading}</h2>
+
+          {/* Once there's a community club, the list splits into two groups. */}
+          {communityClubs.length > 0 && schoolClubs.length > 0 && (
+            <h3 className="fw-subheading">{fw.schoolClubsHeading}</h3>
+          )}
+          {schoolClubs.length > 0 && (
+            <>
+              <ul className="fw-clubcards">
+                {schoolClubs.map((c) => (
+                  <ClubCard key={c.slug} club={c} />
+                ))}
+              </ul>
+              {fw.clubsNote && <p className="fw-clubs__note">{fw.clubsNote}</p>}
+            </>
+          )}
+
+          {communityClubs.length > 0 ? (
+            <>
+              <h3 className="fw-subheading">{fw.communityHeading}</h3>
+              <ul className="fw-clubcards">
+                {communityClubs.map((c) => (
+                  <ClubCard key={c.slug} club={c} />
+                ))}
+              </ul>
+              {fw.communityNote && <p className="fw-clubs__note">{fw.communityNote}</p>}
+            </>
+          ) : (
+            fw.communityLine && (
+              <p className="fw-community">
+                <i className="fas fa-people-group" aria-hidden="true"></i>
+                <span>
+                  {fw.communityLine}{" "}
+                  <a
+                    href={communityInterestLink().href}
+                    {...(communityInterestLink().external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+                  >
+                    {fw.communityLinkText || "Register your interest"}
+                  </a>
+                </span>
+              </p>
+            )
+          )}
+        </section>
+
+        {(fw.howPoints || []).length > 0 && (
+          <section className="fw-section">
+            <h2 className="fw-heading">{fw.howHeading}</h2>
+            <ul className="fw-how">
+              {fw.howPoints.map((h) => (
+                <li key={h.text}>
+                  <span className="fw-how__icon" aria-hidden="true">
+                    <i className={`fas fa-${h.icon}`}></i>
+                  </span>
+                  {h.text}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <TrustSection />
+        <WearSection />
+        <QuestionsSection />
+
+        {fw.schoolsHeading && (
+          <section className="fw-section fw-schools">
+            <h2 className="fw-heading">{fw.schoolsHeading}</h2>
+            <p>{fw.schoolsText}</p>
+            <a className="fw-button fw-button--light" href="/contact">
+              {fw.schoolsButton || "Get in touch"}
+            </a>
+          </section>
+        )}
+      </main>
+
+      <FwFooter />
+    </div>
+  );
+}
+
+// proridecoaching.co.uk/freewheelerz/<club>: one club's dates, times, prices and booking.
+export function FreewheelerzClub() {
+  const { club: slug } = useParams();
+  const club = clubs.find((c) => String(c.slug).toLowerCase() === String(slug).toLowerCase());
+  useFreewheelerzBody();
+  // An unknown or old club address goes to the main Freewheelerz page.
+  if (!club) return <Redirect to="/freewheelerz" />;
+  const button = mainButton();
+
+  return (
+    <div className="fw-page">
+      <Seo
+        title={`Freewheelerz at ${club.venue || club.name} | ${isCommunity(club) ? "Balance bike club" : "After-school balance bike club"}`}
         description={`${fw.intro} ${club.day ? `${club.day}, ${club.dates}.` : ""}`.trim()}
         image={photo}
       />
 
       <FwTopBar />
-
-      <header className="fw-hero">
-        <div className="fw-hero__text">
-          <h1 className="fw-title">
-            <img src={logo} alt="Freewheelerz" width="900" height="153" />
-          </h1>
-          <BrushStroke className="fw-title__brush" />
-          <p className="fw-tagline">{fw.tagline}</p>
-          <p className="fw-strapline">{fw.strapline}</p>
-        </div>
-        <div className="fw-hero__photo">
-          <img
-            src={photo}
-            alt="A smiling child in a helmet riding a balance bike in a school playground"
-            width="1100"
-            height="1265"
-          />
-        </div>
-        <p className="fw-intro">{fw.intro}</p>
-      </header>
+      <Hero
+        tagline={`Weekly ${isCommunity(club) ? "" : "after-school "}balance bike club at ${club.venue || club.name}`}
+      />
 
       <main className="fw-main">
-        {fw.clubs.map((c) => (
-          <Club key={c.name || c.venue} club={c} button={button} />
-        ))}
-
-        <section className="fw-section">
-          <h2 className="fw-heading">{fw.trustHeading}</h2>
-          <ul className="fw-trust">
-            {fw.trustPoints.map((t) => (
-              <li key={t.text}>
-                <span className="fw-trust__icon" aria-hidden="true">
-                  <i className={`fas fa-${t.icon}`}></i>
-                </span>
-                {t.text}
-              </li>
-            ))}
-          </ul>
-          {fw.trustLinkText && (
-            <p className="fw-trust__more">
-              <a href={fw.trustLinkUrl || "/"}>
-                {fw.trustLinkText} <i className="fas fa-arrow-right" aria-hidden="true"></i>
-              </a>
-            </p>
-          )}
-        </section>
-
-        <section className="fw-section fw-wear">
-          <h2 className="fw-heading">{fw.wearHeading}</h2>
-          <p>
-            <i className="fas fa-shirt" aria-hidden="true"></i> {fw.wearText}
-          </p>
-        </section>
-
-        {/* Questions only appear once an answer has been added in /admin. */}
-        {answered.length > 0 && (
-          <section className="fw-section">
-            <h2 className="fw-heading">{fw.questionsHeading}</h2>
-            <div className="fw-faq">
-              {answered.map((item) => (
-                <details key={item.q}>
-                  <summary>{item.q}</summary>
-                  <p>{inline(item.a)}</p>
-                </details>
-              ))}
-            </div>
-          </section>
-        )}
+        <Club club={club} button={button} />
+        <TrustSection />
+        <WearSection />
+        <QuestionsSection />
+        <p className="fw-allclubs">
+          <Link to="/freewheelerz">
+            <i className="fas fa-arrow-left" aria-hidden="true"></i> About Freewheelerz and all our clubs
+          </Link>
+        </p>
       </main>
 
       <FwFooter />

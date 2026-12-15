@@ -54,6 +54,7 @@ const assets = [
     tile: fileName(tile, "after school clubs.jpg"),
     flyer: fileName(flyers, "School Clubs flyer.pdf"),
     img: fileName(specificServiceImages, "limbo_boy_2.jpg"),
+    extraLink: { to: "/freewheelerz", label: "Freewheelerz balance bike clubs" },
   },
   {
     // No page of its own: links straight to the CPD & Equipment page.

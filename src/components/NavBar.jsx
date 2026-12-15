@@ -6,7 +6,7 @@ import Logo from "./Logo";
 function NavBar() {
   return (
     <div>
-      <Navbar collapseOnSelect bg="light" expand="md" sticky="top" className="site-navbar">
+      <Navbar collapseOnSelect bg="light" expand="lg" sticky="top" className="site-navbar">
         <Navbar.Brand as={Link} to="/" className="logo">
           <Logo height={54} />
         </Navbar.Brand>
@@ -17,6 +17,7 @@ function NavBar() {
             <Nav.Link as={Link} to="/" eventKey="/">Home</Nav.Link>
             <Nav.Link as={Link} to="/services" eventKey="/services">Services</Nav.Link>
             <Nav.Link as={Link} to="/cpd-equipment" eventKey="/cpd-equipment">CPD &amp; Equipment</Nav.Link>
+            <Nav.Link as={Link} to="/freewheelerz" eventKey="/freewheelerz">Freewheelerz</Nav.Link>
             <Nav.Link as={Link} to="/contact" eventKey="/contact">Contact</Nav.Link>
             <NavDropdown title="About" id="basic-nav-dropdown">
               <NavDropdown.Item as={Link} to="/about" eventKey="/about">

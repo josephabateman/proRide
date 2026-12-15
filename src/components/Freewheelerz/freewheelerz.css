@@ -515,3 +515,111 @@
 .fw-page .fw-cost li { margin: 0; padding: 6px 0; border-bottom: 1px solid #d8e8f2; }
 .fw-cost li:last-child { border-bottom: 0; }
 .fw-page .fw-doc__booking-bar a.fw-doc__to-booking, .fw-page .fw-doc__booking-bar a.fw-doc__to-booking:visited { color: #fff; text-decoration: none; }
+
+/* ---------- Main Freewheelerz page: club cards, how it works, schools ---------- */
+.fw-section--first { margin-top: 6px; }
+.fw-clubcards { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; }
+.fw-clubcard {
+  background: #fff;
+  border: 2px solid var(--fw-blue);
+  border-radius: 22px;
+  padding: 20px 20px 22px;
+  box-shadow: 0 14px 34px rgba(4, 51, 84, 0.13);
+  display: grid;
+  gap: 14px;
+}
+.fw-clubcard__head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.fw-clubcard__name {
+  font-family: 'Fredoka', 'Inter', sans-serif;
+  font-weight: 600;
+  font-size: 1.45rem;
+  line-height: 1.2;
+  margin: 0;
+  color: var(--fw-navy);
+}
+.fw-clubcard__badge {
+  font-size: 0.85rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--fw-yellow);
+  color: var(--fw-navy);
+  white-space: nowrap;
+}
+.fw-clubcard__badge--open { background: var(--fw-green); color: #fff; }
+.fw-clubcard__facts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 1.05rem; line-height: 1.4; }
+.fw-clubcard__facts li { display: flex; gap: 10px; align-items: baseline; }
+.fw-clubcard__facts i { color: var(--fw-green); width: 18px; text-align: center; flex: none; }
+.fw-clubcard__button { margin: 4px 0 0; max-width: none; }
+.fw-clubs__note { margin: 14px 0 0; font-weight: 600; }
+
+.fw-how { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.fw-how li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: #fff;
+  border: 2px solid var(--fw-blue);
+  border-radius: 16px;
+  padding: 12px 16px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.fw-how__icon {
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--fw-green);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.1rem;
+}
+
+.fw-schools {
+  background: var(--fw-navy);
+  border-radius: 22px;
+  padding: 24px 22px 26px;
+}
+.fw-page .fw-schools .fw-heading,
+.fw-page .fw-schools p { color: #fff; }
+.fw-schools p { font-size: 1.05rem; line-height: 1.5; margin: 0 0 18px; }
+.fw-button--light { background: #fff; margin: 0; }
+.fw-page .fw-button--light, .fw-page .fw-button--light:visited { color: var(--fw-navy); }
+.fw-button--light:hover { background: var(--fw-yellow); }
+
+.fw-allclubs { margin: 30px 0 0; text-align: center; font-weight: 700; }
+.fw-page .fw-allclubs a { text-decoration: underline; text-underline-offset: 3px; }
+
+@media (min-width: 600px) {
+  .fw-how { grid-template-columns: 1fr 1fr; }
+  .fw-clubcards { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+}
+@media (min-width: 900px) {
+  .fw-how { grid-template-columns: repeat(3, 1fr); }
+  .fw-schools { padding: 30px 34px 32px; }
+  .fw-button--light { max-width: 260px; }
+}
+.fw-subheading {
+  font-family: 'Fredoka', 'Inter', sans-serif;
+  font-weight: 600;
+  font-size: 1.3rem;
+  color: var(--fw-navy);
+  margin: 22px 0 12px;
+}
+.fw-subheading:first-of-type { margin-top: 4px; }
+.fw-community {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin: 16px 0 0;
+  padding: 14px 16px;
+  background: var(--fw-blue);
+  border-radius: 16px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.fw-community i { color: var(--fw-green); font-size: 1.2rem; margin-top: 2px; flex: none; }
+.fw-page .fw-community a { text-decoration: underline; text-underline-offset: 3px; font-weight: 700; white-space: nowrap; }

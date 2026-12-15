@@ -11,7 +11,7 @@ import SpecificService from "./Services/SpecificService";
 import Jobs from "./Jobs/Jobs";
 import FAQ from "./FAQ/FAQ";
 import CPDEquipment from "./CPD/CPDEquipment";
-import Freewheelerz from "./Freewheelerz/Freewheelerz";
+import Freewheelerz, { FreewheelerzClub } from "./Freewheelerz/Freewheelerz";
 import FreewheelerzPrivacy from "./Freewheelerz/FreewheelerzPrivacy";
 import FreewheelerzTerms from "./Freewheelerz/FreewheelerzTerms";
 import FreewheelerzBook from "./Freewheelerz/FreewheelerzBook";
@@ -90,6 +90,7 @@ function Footer() {
               <li><Link to="/">Home</Link></li>
               <li><Link to="/services">Services</Link></li>
               <li><Link to="/cpd-equipment">CPD &amp; Equipment</Link></li>
+              <li><Link to="/freewheelerz">Freewheelerz clubs</Link></li>
               <li><Link to="/faq">FAQ</Link></li>
               <li><Link to="/about">About</Link></li>
               <li><Link to="/jobs">Jobs</Link></li>
@@ -185,6 +186,8 @@ function App() {
             <Route exact path="/freewheelerz/terms" component={FreewheelerzTerms} />
           )}
           <Redirect exact from="/freewheelers" to="/freewheelerz" />
+          {/* Each club's own page, e.g. /freewheelerz/cottingley. Keep this after the pages above. */}
+          <Route exact path="/freewheelerz/:club" component={FreewheelerzClub} />
           <Route component={NotFound} />
         </Switch>
       </div>

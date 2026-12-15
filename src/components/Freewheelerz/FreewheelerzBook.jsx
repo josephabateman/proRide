@@ -9,6 +9,9 @@ import { loadDraft, saveDraft, clearDraft } from "./bookingDraft";
 
 const fw = content.freewheelerz;
 const email = fw.parentsEmail || content.contact.email;
+// Booking is for the first club for now, so "Register your interest" goes back to its page.
+const firstClub = (fw.clubs || []).find((c) => c.slug);
+const clubPath = firstClub ? `/freewheelerz/${firstClub.slug}` : "/freewheelerz";
 const OLDER = ["Year 1", "Year 2"];
 // The booking system still lists this year group, but after-school clubs are for pupils only.
 const NOT_AT_SCHOOL = "Not at school yet";
@@ -391,7 +394,7 @@ function FreewheelerzBook() {
 
         {notOpen && (
           <p className="fw-alert">
-            Online booking isn't open just yet. <Link to="/freewheelerz">Register your interest</Link> and we'll
+            Online booking isn't open just yet. <Link to={clubPath}>Register your interest</Link> and we'll
             email you as soon as it is, or email <a href={`mailto:${email}`}>{email}</a>.
           </p>
         )}
