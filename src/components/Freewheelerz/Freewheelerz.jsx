@@ -109,7 +109,7 @@ function Freewheelerz() {
   return (
     <div className="fw-page">
       <Seo
-        title={`Freewheelerz | Balance bike classes for toddlers and young children${club.venue ? ` at ${club.venue}` : ""}`}
+        title={`Freewheelerz | After-school balance bike club for young children${club.venue ? ` at ${club.venue}` : ""}`}
         description={`${fw.intro} ${club.day ? `${club.day}, ${club.dates}.` : ""}`.trim()}
         image={photo}
       />

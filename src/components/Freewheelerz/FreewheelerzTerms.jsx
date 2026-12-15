@@ -10,7 +10,7 @@ function FreewheelerzTerms() {
   return (
     <FwDocPage
       seoTitle="Freewheelerz booking terms | Pro Ride Coaching"
-      seoDescription="The booking terms for Freewheelerz, Pro Ride Coaching's balance bike classes for toddlers and young children: payment, missed and cancelled sessions, refunds and safety."
+      seoDescription="The booking terms for Freewheelerz, Pro Ride Coaching's after-school balance bike club for young children: payment, missed and cancelled sessions, refunds and safety."
       heading={fw.termsHeading}
       updated={fw.termsUpdated}
       body={fw.termsBody.replace(/\{email\}/g, email)}

@@ -10,6 +10,8 @@ import { loadDraft, saveDraft, clearDraft } from "./bookingDraft";
 const fw = content.freewheelerz;
 const email = fw.parentsEmail || content.contact.email;
 const OLDER = ["Year 1", "Year 2"];
+// The booking system still lists this year group, but after-school clubs are for pupils only.
+const NOT_AT_SCHOOL = "Not at school yet";
 
 const newChild = (surname = "") => ({
   firstName: "", surname, dob: "", yearGroup: "", yearAuto: false, school: "", sessionId: "",
@@ -60,6 +62,11 @@ function dobProblem(child, firstSessionDate) {
       `${age < 1 ? "under 1" : age < 2 ? "1" : "under 2½"}. Please check the year of birth.`;
   }
   if (age > 7) return `That would make ${who} ${age} at the first session. Freewheelerz is for children up to Year 2, so please check the year of birth.`;
+  // After-school clubs are for the host school's pupils only, so a child must be in Nursery or above.
+  if (yearGroupFor(child.dob, firstSessionDate) === NOT_AT_SCHOOL) {
+    return `Our after-school clubs are for children who go to the school, from Nursery upwards. That date of birth means ${who} ` +
+      `won't be in Nursery yet. Please check the year of birth.`;
+  }
   return "";
 }
 
@@ -158,7 +165,7 @@ function ChildForm({ index, child, club, yearGroups, onChange, onRemove, errors 
     }
     if (name === "dob" && (!child.yearGroup || child.yearAuto)) {
       const worked = yearGroupFor(value, firstDate);
-      if (worked) {
+      if (worked && worked !== NOT_AT_SCHOOL) {
         next.yearAuto = true;
         applyYear(next, worked);
       }
@@ -361,7 +368,7 @@ function FreewheelerzBook() {
 
   return (
     <div className="fw-page fw-page--doc">
-      <Seo title="Book Freewheelerz | Pro Ride Coaching" description="Book a place at Freewheelerz, Pro Ride Coaching's balance bike classes for toddlers and young children." noindex />
+      <Seo title="Book Freewheelerz | Pro Ride Coaching" description="Book a place at Freewheelerz, Pro Ride Coaching's after-school balance bike club for young children." noindex />
       <FwTopBar />
       <header className="fw-doc-head">
         <Link to="/freewheelerz" className="fw-doc-head__logo">
@@ -452,7 +459,7 @@ function FreewheelerzBook() {
                 index={i}
                 child={c}
                 club={club}
-                yearGroups={data.yearGroups}
+                yearGroups={(data.yearGroups || []).filter((y) => y !== NOT_AT_SCHOOL)}
                 onChange={(next) => setChildren(children.map((x, j) => (j === i ? next : x)))}
                 onRemove={i > 0 ? () => setChildren(children.filter((_, j) => j !== i)) : null}
                 errors={errors}
