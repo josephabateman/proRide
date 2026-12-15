@@ -3,7 +3,7 @@ import Seo from "../Seo";
 import content from "../../data/siteContent.json";
 import logo from "../../static/images/freewheelerz/freewheelerz-logo.webp";
 // To change the main photo, replace this file (keep the same name) or point this import at a new one.
-import photo from "../../static/images/freewheelerz/balance-bike-hall.webp";
+import photo from "../../static/images/freewheelerz/balance-bike-outdoor.webp";
 import { useFreewheelerzBody, FwFooter, FwTopBar, BrushStroke } from "./FwLayout";
 import { inline } from "./richText";
 
@@ -128,9 +128,9 @@ function Freewheelerz() {
         <div className="fw-hero__photo">
           <img
             src={photo}
-            alt="A smiling child in a helmet riding a balance bike indoors"
-            width="854"
-            height="1300"
+            alt="A smiling child in a helmet riding a balance bike in a school playground"
+            width="1100"
+            height="1265"
           />
         </div>
         <p className="fw-intro">{fw.intro}</p>

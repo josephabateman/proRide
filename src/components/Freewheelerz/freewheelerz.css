@@ -80,7 +80,7 @@
   height: auto;
   aspect-ratio: 4 / 3.4;
   object-fit: cover;
-  object-position: 50% 30%;
+  object-position: 50% 5%;
   border-radius: 22px;
   box-shadow: 0 14px 34px rgba(4, 51, 84, 0.18);
 }
@@ -301,7 +301,7 @@
   .fw-hero__text { grid-area: text; }
   .fw-hero__photo { grid-area: photo; }
   .fw-intro { grid-area: intro; font-size: 1.18rem; }
-  .fw-hero__photo img { aspect-ratio: 4 / 4.6; object-position: 50% 30%; }
+  .fw-hero__photo img { aspect-ratio: 4 / 4.6; object-position: 50% 0%; }
   .fw-strapline { font-size: 2.75rem; padding: 26px 30px 26px 28px; margin-left: 0; border-radius: 22px; }
   .fw-tagline { font-size: 1.45rem; }
 
