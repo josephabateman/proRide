@@ -11,7 +11,7 @@ function FreewheelerzPanel({ heading, text }) {
   return (
     <aside className="fw-promo" aria-label="Freewheelerz">
       <Link to="/freewheelerz" className="fw-promo__photo" tabIndex={-1} aria-hidden="true">
-        <img src={fwPhoto} alt="" width="513" height="600" loading="lazy" />
+        <img src={fwPhoto} alt="" width="531" height="670" loading="lazy" />
       </Link>
       <div className="fw-promo__body">
         <img className="fw-promo__logo" src={fwLogo} alt="Freewheelerz" width="900" height="153" loading="lazy" />

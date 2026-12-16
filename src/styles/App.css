@@ -461,9 +461,9 @@ button.button:hover,
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 531 / 670;
   object-fit: cover;
-  object-position: 50% 8%;
+  object-position: 50% 50%;
 }
 .fw-promo__body { padding: 1.2rem 1.4rem 0.6rem; }
 .fw-promo__logo { display: block; width: 190px; max-width: 70%; height: auto; margin: 0 0 0.7rem; }
