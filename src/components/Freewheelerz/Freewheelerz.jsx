@@ -136,7 +136,7 @@ function Hero({ tagline }) {
       <div className="fw-hero__photo">
         <img
           src={photo}
-          alt="A young child in a helmet on a red Strider balance bike"
+          alt="A young child in a helmet on a green Strider balance bike"
           width="531"
           height="670"
         />
