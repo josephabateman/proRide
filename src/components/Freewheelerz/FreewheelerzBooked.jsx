@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import Seo from "../Seo";
 import content from "../../data/siteContent.json";
@@ -10,6 +10,96 @@ import { clearDraft } from "./bookingDraft";
 const fw = content.freewheelerz;
 const email = fw.parentsEmail || content.contact.email;
 
+
+// Joins names the way people say them: "Ella", "Ella and Sam", "Ella, Sam and Zoe".
+function joinNames(names) {
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+// The pop-up parents see the moment their payment is confirmed. It says each child is booked,
+// which session, and that the confirmation email has gone. The details are read from the booking
+// system after it has checked the payment with Stripe, never from the address bar.
+function BookedPopup({ booking, onClose }) {
+  const closeRef = useRef(null);
+  const kids = Array.isArray(booking.children) ? booking.children.filter((k) => k && k.name) : [];
+  const emailSent = booking.emailSent !== false;
+
+  useEffect(() => {
+    const before = document.activeElement;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    if (closeRef.current) closeRef.current.focus();
+    const onKey = (e) => {
+      if (e.key === "Escape") onClose();
+      // Keep keyboard focus inside the pop-up: its only control is the button.
+      if (e.key === "Tab") {
+        e.preventDefault();
+        if (closeRef.current) closeRef.current.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = overflow;
+      if (before && before.focus) before.focus();
+    };
+  }, [onClose]);
+
+  return (
+    <div className="fw-modal" role="presentation" onClick={onClose}>
+      <div
+        className="fw-modal__box"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="fw-modal-title"
+        aria-describedby="fw-modal-text"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="fw-modal__tick" aria-hidden="true">
+          <i className="fas fa-check"></i>
+        </div>
+        <h2 className="fw-modal__title" id="fw-modal-title">
+          {kids.length > 1 ? "Your children are booked!" : kids.length === 1 ? `${kids[0].name} is booked!` : "You're booked!"}
+        </h2>
+        <div id="fw-modal-text">
+          {kids.length > 0 ? (
+            <ul className="fw-modal__kids">
+              {kids.map((k, i) => (
+                <li key={i}>
+                  <strong>{k.name}</strong> is booked onto {k.session}
+                  {k.time ? `, ${k.time}` : ""}.
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>Your child is booked onto their Freewheelerz session.</p>
+          )}
+          {booking.venue && booking.firstDate && (
+            <p className="fw-modal__when">
+              {booking.venue}, {booking.day ? `${booking.day}s, ` : ""}
+              {booking.firstDate}
+              {booking.lastDate && booking.lastDate !== booking.firstDate ? ` to ${booking.lastDate}` : ""}
+              {booking.sessionCount ? ` (${booking.sessionCount} sessions)` : ""}.
+            </p>
+          )}
+          <p className="fw-modal__email">
+            {emailSent ? (
+              <>A confirmation has been sent to your email inbox ({booking.email}). If you can't see it in a few minutes, please check your junk folder.</>
+            ) : (
+              <>We're sending your confirmation to your email inbox ({booking.email}). It should arrive within a few minutes, so please check your junk folder if you can't see it.</>
+            )}
+          </p>
+          <p className="fw-modal__ref">Booking reference: <strong>{booking.ref}</strong></p>
+        </div>
+        <button type="button" className="fw-button fw-modal__button" onClick={onClose} ref={closeRef}>
+          OK, thanks
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // Stripe sends parents here after paying. The page asks the booking system to
 // check the payment with Stripe; it never decides for itself that a payment worked.
 function FreewheelerzBooked() {
@@ -17,6 +107,8 @@ function FreewheelerzBooked() {
   const { search } = useLocation();
   const sessionId = new URLSearchParams(search).get("session_id");
   const [state, setState] = useState({ status: "checking" });
+  const [showPopup, setShowPopup] = useState(false);
+  const closePopup = useCallback(() => setShowPopup(false), []);
 
   useEffect(() => {
     if (PRERENDERING) return undefined;
@@ -31,7 +123,11 @@ function FreewheelerzBooked() {
         .then((r) => {
           if (r.ok && r.status === "PAID") {
             clearDraft(); // booked: the saved form isn't needed any more
-            setState({ status: "paid", ref: r.bookingId, email: r.email });
+            setState({
+              status: "paid", ref: r.bookingId, email: r.email, emailSent: r.emailSent, children: r.children,
+              venue: r.venue, day: r.day, firstDate: r.firstDate, lastDate: r.lastDate, sessionCount: r.sessionCount,
+            });
+            setShowPopup(true);
           }
           else if (r.ok && r.status === "HELD" && tries++ < 5) timer = setTimeout(check, 3000);
           else setState({ status: "unknown" });
@@ -66,8 +162,8 @@ function FreewheelerzBooked() {
               Thank you. Your booking reference is <strong>{state.ref}</strong>.
             </p>
             <p>
-              We've emailed your confirmation to {state.email}. It has the dates, times and what to bring. If it
-              isn't in your inbox in a few minutes, check your junk folder.
+              {state.emailSent === false ? "We're sending" : "We've emailed"} your confirmation to {state.email}. It has
+              the dates, times and what to bring. If it isn't in your inbox in a few minutes, check your junk folder.
             </p>
             <p>
               Questions? Email <a href={`mailto:${email}`}>{email}</a>.
@@ -94,6 +190,7 @@ function FreewheelerzBooked() {
         </p>
       </main>
       <FwFooter />
+      {state.status === "paid" && showPopup && <BookedPopup booking={state} onClose={closePopup} />}
     </div>
   );
 }

@@ -74,9 +74,9 @@ function setup() {
     var common = ["cottingley-2027-1", "Cottingley", "Cottingley Village Primary School",
       "Cottingley Moor Road, Bingley BD16 1SY (in the large hall)", "Monday", dates];
     clubs.getRange(2, 1, 2, CLUB_HEADERS.length).setValues([
-      common.concat(["S1", "Session 1", "3.30–4.10pm", "Ages 3–4 (pre-schoolers and Nursery)",
-        "Not at school yet, Nursery", 15, 8, 7, "yes", "admin@proridecoaching.co.uk"]),
-      common.concat(["S2", "Session 2", "4.15–4.55pm", "Ages 4–6 (Reception and Year 1)",
+      common.concat(["S1", "Session 1", "3.30–4.10pm", "For younger riders: Nursery",
+        "Nursery", 15, 8, 7, "yes", "admin@proridecoaching.co.uk"]),
+      common.concat(["S2", "Session 2", "4.15–4.55pm", "For older riders: Reception and Year 1",
         "Reception, Year 1", 15, 8, 7, "yes", "admin@proridecoaching.co.uk"])
     ]);
     clubs.getRange("F:F").setNumberFormat("@"); // keep dates as plain text
@@ -272,6 +272,15 @@ function createBooking_(body) {
   var byId = {};
   sessions.forEach(function (s) { byId[s.sessionId] = s; });
 
+  // Only the year groups this club's sessions are for (set in the Clubs tab) can book,
+  // so the rules can't be got round by calling the booking system directly.
+  var allowedYears = [];
+  sessions.forEach(function (s) { s.yearGroups.forEach(function (y) { if (allowedYears.indexOf(y) < 0) allowedYears.push(y); }); });
+  b.children.forEach(function (k) {
+    if (allowedYears.indexOf(k.yearGroup) < 0)
+      throw userError_("Sorry, " + k.firstName + " isn't in a year group this club is for (" + allowedYears.join(", ") + ").");
+  });
+
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) throw userError_("Lots of people are booking right now. Please try again in a minute.");
   var bookingId, checkout;
@@ -365,7 +374,36 @@ function confirmFromReturn_(sessionId) {
   var s = stripe_("get", "/v1/checkout/sessions/" + encodeURIComponent(sessionId));
   var booking = applyCheckoutSession_(s);
   if (!booking) return { ok: false, error: "We couldn't find that booking. Please email us." };
-  return { ok: true, status: booking.status, bookingId: booking.id, email: maskEmail_(booking.email) };
+  var out = { ok: true, status: booking.status, bookingId: booking.id, email: maskEmail_(booking.email),
+    emailSent: booking.emailSent };
+  if (booking.status === "PAID") {
+    // What the "You're booked" pop-up shows: first names, sessions and when. Only reachable with
+    // the long, unguessable Stripe payment reference.
+    var d = bookingSummary_(booking.id);
+    Object.keys(d).forEach(function (k) { out[k] = d[k]; });
+  }
+  return out;
+}
+
+/** Children, sessions and dates for one booking, for the "You're booked" pop-up. */
+function bookingSummary_(bookingId) {
+  var sessions = {};
+  clubSessions_().forEach(function (s) { sessions[s.clubId + "|" + s.sessionId] = s; });
+  var first = null;
+  var children = rows_(TAB.children).filter(function (k) { return k["Booking ID"] === bookingId; }).map(function (k) {
+    var s = sessions[k["Club ID"] + "|" + k["Session ID"]];
+    if (s && !first) first = s;
+    return { name: String(k["First name"]), session: s ? s.sessionName : "", time: s ? s.time : "" };
+  });
+  var dates = first ? first.dates : [];
+  return {
+    children: children,
+    venue: first ? first.venue : "",
+    day: first ? first.day : "",
+    firstDate: dates.length ? longDate_(dates[0]) : "",
+    lastDate: dates.length ? longDate_(dates[dates.length - 1]) : "",
+    sessionCount: dates.length
+  };
 }
 
 function maskEmail_(e) {
@@ -411,11 +449,19 @@ function applyCheckoutSession_(s) {
     }
     SpreadsheetApp.flush();
     if (status === "PAID" && !b.data["Emails sent"]) {
+      // Stamp first so two callers at once can't both send it...
       setBooking_(b, { "Emails sent": new Date() });
       SpreadsheetApp.flush();
-      sendConfirmation_(bookingId);
+      try {
+        sendConfirmation_(bookingId);
+      } catch (err) {
+        // ...but if the parent's email didn't go, take the stamp off so the 5-minute job tries again.
+        setBooking_(b, { "Emails sent": "" });
+        SpreadsheetApp.flush();
+        log_("confirmation email FAILED " + bookingId, String(err && err.message || err));
+      }
     }
-    return { id: bookingId, status: status, email: b.data["Parent email"] };
+    return { id: bookingId, status: status, email: b.data["Parent email"], emailSent: !!b.data["Emails sent"] };
   } finally {
     lock.releaseLock();
   }
@@ -452,6 +498,15 @@ function applyRefund_(paymentIntentId) {
 /** Every 5 minutes: catch payments if a parent closed the page, release old holds, pick up refunds. */
 function everyFiveMinutes() {
   if (!PropertiesService.getScriptProperties().getProperty("STRIPE_SECRET_KEY")) return;
+  // 0. Paid in the last day but the confirmation email didn't go: try again.
+  var dayAgo = new Date(Date.now() - 24 * 3600 * 1000);
+  rows_(TAB.bookings).filter(function (r) {
+    return r["Status"] === "PAID" && !r["Emails sent"] && r["Stripe checkout"] && new Date(r["Paid at"]) > dayAgo;
+  }).forEach(function (r) {
+    try {
+      applyCheckoutSession_(stripe_("get", "/v1/checkout/sessions/" + encodeURIComponent(r["Stripe checkout"])));
+    } catch (err) { log_("email retry " + r["Booking ID"], String(err)); }
+  });
   // 1. Any booking still HELD: ask Stripe how its payment page ended.
   rows_(TAB.bookings).filter(function (r) { return r["Status"] === "HELD" && r["Stripe checkout"]; })
     .forEach(function (r) {
@@ -571,8 +626,9 @@ function sendConfirmation_(bookingId) {
     "<b>When:</b> " + esc_(first.day) + "s: " + esc_(datesText) + "</p>" +
     "<ul>" + kidLines + "</ul>" +
     "<p><b>Amount paid:</b> £" + Number(b["Total (£)"]).toFixed(2) + "<br><b>Booking reference:</b> " + esc_(bookingId) + "</p>" +
-    "<p><b>What to bring:</b> comfortable clothes and trainers. Bikes and helmets are provided, so there's nothing to buy. " +
-    "A parent or carer needs to stay in the hall for the whole session.</p>" +
+    "<p><b>What to bring:</b> comfortable clothes and trainers. Bikes and helmets are provided, so there's nothing to buy.</p>" +
+    "<p>Parents and carers are welcome to stay and watch. If you're not staying, please hand your child to the coach " +
+    "at the start of the session and collect them promptly at the end.</p>" +
     "<p>Your booking is covered by our <a href='" + site + "/freewheelerz/terms'>booking terms</a>, and our " +
     "<a href='" + site + "/freewheelerz/privacy'>privacy notice</a> explains how we look after your details.</p>" +
     "<p>Any questions, or something we should know before the first session? Just reply to this email or write to " +
@@ -593,9 +649,15 @@ function sendConfirmation_(bookingId) {
           (k["Tall for age?"] === "Yes" ? "<br>Tall for their age" : "") +
           "<br>Photos: " + esc_(k["Photo permission"]) + "</li>";
       }).join("") + "</ul><p>Full details are in the Freewheelerz bookings Sheet.</p>";
-    MailApp.sendEmail({ to: copyTo, name: "Freewheelerz bookings",
-      subject: (test ? "[TEST] " : "") + "New Freewheelerz booking " + bookingId + " (" + kids.length + " child" + (kids.length > 1 ? "ren" : "") + ")",
-      htmlBody: copy });
+    // The parent's email has gone by now. If only this copy fails, log it rather than
+    // throwing, or the retry would send the parent a second confirmation.
+    try {
+      MailApp.sendEmail({ to: copyTo, name: "Freewheelerz bookings",
+        subject: (test ? "[TEST] " : "") + "New Freewheelerz booking " + bookingId + " (" + kids.length + " child" + (kids.length > 1 ? "ren" : "") + ")",
+        htmlBody: copy });
+    } catch (err) {
+      log_("copy email FAILED " + bookingId, String(err && err.message || err));
+    }
   }
   log_("emails sent " + bookingId, "Confirmation and copy");
 }

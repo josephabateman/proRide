@@ -51,11 +51,31 @@ function monthsOn(dob, isoDate) {
   return (ty - y) * 12 + (tm - m) - (td < d ? 1 : 0);
 }
 
-// Children can start from 2 and a half (Phil has coached that age before); the
-// oldest are in Year 2, so up to 7. Also catches a mistyped year of birth
+// Children can start from 2 and a half (Phil has coached that age before); the oldest
+// allowed is set by the club's oldest year group. Also catches a mistyped year of birth
 // (e.g. 2026 instead of 2022).
 const MIN_MONTHS = 30;
-function dobProblem(child, firstSessionDate) {
+// Oldest age (in whole years) a child in each year group can be at the first session.
+const YEAR_MAX_AGE = { Nursery: 4, Reception: 5, "Year 1": 6, "Year 2": 7 };
+
+// The oldest year group any session of this club is for. The booking Sheet decides this,
+// so the form and the Sheet can't disagree about who the club is for.
+function oldestYear(club) {
+  let best = null;
+  ((club && club.sessions) || []).forEach((s) =>
+    (s.yearGroups || []).forEach((y) => {
+      if (YEAR_MAX_AGE[y] && (!best || YEAR_MAX_AGE[y] > YEAR_MAX_AGE[best])) best = y;
+    }));
+  return best;
+}
+
+// Year groups to offer: only those the club's sessions are for, and never "not at school yet".
+function yearGroupsFor(club, all) {
+  return (all || []).filter((y) =>
+    y !== NOT_AT_SCHOOL && ((club && club.sessions) || []).some((s) => (s.yearGroups || []).includes(y)));
+}
+
+function dobProblem(child, firstSessionDate, club) {
   const age = ageOn(child.dob, firstSessionDate);
   if (age === null) return "";
   const who = child.firstName || "your child";
@@ -64,7 +84,10 @@ function dobProblem(child, firstSessionDate) {
     return `Children need to be at least 2½ at the first session to take part. That date would make ${who} ` +
       `${age < 1 ? "under 1" : age < 2 ? "1" : "under 2½"}. Please check the year of birth.`;
   }
-  if (age > 7) return `That would make ${who} ${age} at the first session. Freewheelerz is for children up to Year 2, so please check the year of birth.`;
+  const oldest = oldestYear(club) || "Year 2";
+  if (age > YEAR_MAX_AGE[oldest]) {
+    return `That would make ${who} ${age} at the first session. This club is for children up to ${oldest}, so please check the year of birth.`;
+  }
   // After-school clubs are for the host school's pupils only, so a child must be in Nursery or above.
   if (yearGroupFor(child.dob, firstSessionDate) === NOT_AT_SCHOOL) {
     return `Our after-school clubs are for children who go to the school, from Nursery upwards. That date of birth means ${who} ` +
@@ -112,7 +135,7 @@ function findProblems({ parent, emergency, children, agree, club }) {
     const atSchool = c.yearGroup && c.yearGroup !== "Not at school yet";
     add(id("first"), c.firstName.trim() ? "" : "Enter the child's first name.", `Child ${i + 1}`);
     add(id("surname"), c.surname.trim() ? "" : "Enter the child's surname.", where);
-    add(id("dob"), c.dob ? dobProblem(c, firstDate) : "Enter the date of birth.", where);
+    add(id("dob"), c.dob ? dobProblem(c, firstDate, club) : "Enter the date of birth.", where);
     add(id("year"), c.yearGroup ? "" : "Choose a year group.", where);
     if (atSchool) add(id("school"), c.school.trim() ? "" : "Enter the name of the school or nursery.", where);
     add(id("session"), c.sessionId ? "" : "Choose a session.", where);
@@ -151,7 +174,7 @@ function ChildForm({ index, child, club, yearGroups, onChange, onRemove, errors 
   const id = (name) => `child${index}-${name}`;
   const firstDate = club.dates && club.dates[0];
   const age = ageOn(child.dob, firstDate);
-  const problem = dobProblem(child, firstDate);
+  const problem = dobProblem(child, firstDate, club);
   // A wrong date of birth shows straight away; missing answers show after "Continue" is pressed.
   const err = (name) => (name === "dob" && problem) || errors[id(name)] || "";
   const applyYear = (next, value) => {
@@ -462,7 +485,7 @@ function FreewheelerzBook() {
                 index={i}
                 child={c}
                 club={club}
-                yearGroups={(data.yearGroups || []).filter((y) => y !== NOT_AT_SCHOOL)}
+                yearGroups={yearGroupsFor(club, data.yearGroups)}
                 onChange={(next) => setChildren(children.map((x, j) => (j === i ? next : x)))}
                 onRemove={i > 0 ? () => setChildren(children.filter((_, j) => j !== i)) : null}
                 errors={errors}
@@ -504,7 +527,7 @@ function FreewheelerzBook() {
                 <span>
                   I agree to the <Link to="/freewheelerz/terms?from=book">booking terms</Link> and have read the{" "}
                   <Link to="/freewheelerz/privacy?from=book">privacy notice</Link>, including how medical
-                  information is used. Your details are kept while you read them.
+                  information is used. Your answers are saved on this device while you read them.
                 </span>
               </label>
               </div>
