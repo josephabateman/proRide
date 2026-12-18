@@ -258,7 +258,7 @@
     "ctaButton": "Book your CPD day"
   },
   "freewheelerz": {
-    "buttonMode": "interest",
+    "buttonMode": "book",
     "interestFormLink": "",
     "interestButton": "Register your interest",
     "interestNote": "Booking opens soon. Register your interest now and we'll email you first when places go live.",
