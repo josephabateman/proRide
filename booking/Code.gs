@@ -748,6 +748,25 @@ function ageOn_(dob, isoDate) {
  * Safe to run again: it only ever rewrites the Dashboard tab.
  */
 function buildDashboard() {
+  return buildDashboard_("Dashboard", "PAID");
+}
+
+/** Checks the children list on a throwaway copy built from refunded bookings, logs it, then deletes the copy. */
+function dashboardSelfTest() {
+  var name = "Dashboard self-test";
+  buildDashboard_(name, "REFUNDED");
+  var ss = SpreadsheetApp.getActive();
+  var sh = ss.getSheetByName(name);
+  SpreadsheetApp.flush();
+  Utilities.sleep(2000);
+  var rows = sh.getRange("A13:J24").getDisplayValues().filter(function (r) { return r.join("") !== ""; });
+  ss.deleteSheet(sh);
+  ss.setActiveSheet(ss.getSheetByName("Dashboard") || ss.getSheets()[0]);
+  Logger.log(JSON.stringify(rows));
+  return rows;
+}
+
+function buildDashboard_(tabName, st) {
   var ss = SpreadsheetApp.getActive();
   var col = function (tab, header) {
     var sh = ss.getSheetByName(tab);
@@ -762,7 +781,7 @@ function buildDashboard() {
   var K = function (h) { return col(TAB.children, h); };
   var C = function (h) { return col(TAB.clubs, h); };
 
-  var sh = ss.getSheetByName("Dashboard") || ss.insertSheet("Dashboard", 0);
+  var sh = ss.getSheetByName(tabName) || ss.insertSheet(tabName, 0);
   sh.clear();
   sh.clearConditionalFormatRules();
   sh.getProtections(SpreadsheetApp.ProtectionType.SHEET).forEach(function (p) { p.remove(); });
@@ -797,38 +816,52 @@ function buildDashboard() {
     .setFontColor("#5f6368");
 
   // Places per session, then every child booked (paid), sorted by club, session and name.
+  // Every part is exactly 10 columns wide so the stacked result needs no padding.
+  var row10 = function (first) {
+    var cells = ['"' + first + '"'];
+    for (var i = 1; i < 10; i++) cells.push('""');
+    return "{" + cells.join(",") + "}";
+  };
+  var hasClub = C("Club ID") + '<>""';
+  var fc = function (h) { return "FILTER(" + C(h) + "," + hasClub + ")"; };
+  var isPaid = K("Status") + '="' + st + '"';
+  var fk = function (h) { return "FILTER(" + K(h) + "," + isPaid + ")"; };
+  var lookup = function (rangeFn, colName, keyCol, key) {
+    return "IFERROR(INDEX(FILTER(" + rangeFn(colName) + "," + rangeFn(keyCol) + "=" + key + "),1),\"\")";
+  };
   var f =
-    "=ARRAYFORMULA(LET(" +
-    "ok," + C("Club ID") + '<>"",' +
-    "cid,FILTER(" + C("Club ID") + ",ok)," +
-    "sid,FILTER(" + C("Session ID") + ",ok)," +
-    "pl,FILTER(" + C("Places") + ",ok)," +
-    "booked,MAP(cid,sid,LAMBDA(c,s,COUNTIFS(" + K("Club ID") + ",c," + K("Session ID") + ",s," + K("Status") + ',"PAID"))),' +
-    "places,IFERROR(HSTACK(FILTER(" + C("Club name") + ",ok),FILTER(" + C("Session name") + ",ok),FILTER(" + C("Time") + ",ok)," +
-    "FILTER(" + C("Year groups") + ",ok),booked,pl,pl-booked,FILTER(" + C("Open for booking (yes/no)") + ',ok)),"No clubs yet"),' +
-    "kok," + K("Status") + '="PAID",' +
-    "kc,FILTER(" + K("Club ID") + ",kok)," +
-    "ks,FILTER(" + K("Session ID") + ",kok)," +
-    "kref,FILTER(" + K("Booking ID") + ",kok)," +
-    "kids,IFERROR(SORT(HSTACK(" +
+    "=LET(" +
+    "cid," + fc("Club ID") + "," +
+    "sid," + fc("Session ID") + "," +
+    "pl," + fc("Places") + "," +
+    "booked,MAP(cid,sid,LAMBDA(c,s,COUNTIFS(" + K("Club ID") + ",c," + K("Session ID") + ",s," + K("Status") + ',"' + st + '"))),' +
+    "blank,MAP(cid,LAMBDA(x,\"\"))," +
+    "places,IF(COUNTIF(" + C("Club ID") + ',"<>")=0,' + row10("No clubs yet") + "," +
+    "HSTACK(" + fc("Club name") + "," + fc("Session name") + "," + fc("Time") + "," + fc("Year groups") + "," +
+    "booked,pl,MAP(pl,booked,LAMBDA(p,b,p-b))," + fc("Open for booking (yes/no)") + ",blank,blank))," +
+    "kc," + fk("Club ID") + "," +
+    "ks," + fk("Session ID") + "," +
+    "kref," + fk("Booking ID") + "," +
+    "kids,IF(COUNTIF(" + K("Status") + ',"' + st + '")=0,' + row10("No children booked yet") + "," +
+    "SORT(HSTACK(" +
     "MAP(kc,LAMBDA(c,IFERROR(INDEX(FILTER(" + C("Club name") + "," + C("Club ID") + "=c),1),c)))," +
-    "MAP(kc,ks,LAMBDA(c,s,IFERROR(INDEX(FILTER(" + C("Session name") + '&", "&' + C("Time") + "," + C("Club ID") + "=c," + C("Session ID") + "=s),1),s)))," +
-    "FILTER(" + K("First name") + '&" "&' + K("Surname") + ",kok)," +
-    "FILTER(" + K("Year group") + ",kok)," +
-    "FILTER(" + K("Medical / additional needs") + ",kok)," +
-    "FILTER(" + K("Photo permission") + ",kok)," +
-    "MAP(kref,LAMBDA(r,IFERROR(INDEX(FILTER(" + B("Parent name") + "," + B("Booking ID") + '=r),1),""))),' +
-    "MAP(kref,LAMBDA(r,IFERROR(INDEX(FILTER(" + B("Parent mobile") + "," + B("Booking ID") + '=r),1),""))),' +
-    "MAP(kref,LAMBDA(r,IFERROR(INDEX(FILTER(" + B("Emergency contact") + '&", "&' + B("Emergency phone") + "," + B("Booking ID") + '=r),1),""))),' +
-    'kref),1,TRUE,2,TRUE,3,TRUE),"No children booked yet"),' +
-    "IFNA(VSTACK(" +
-    '"Places per session",' +
-    '{"Club","Session","Time","Year groups","Booked","Places","Left","Booking open"},' +
+    "MAP(kc,ks,LAMBDA(c,s,IFERROR(INDEX(FILTER(" + C("Session name") + "," + C("Club ID") + "=c," + C("Session ID") + "=s),1)&\", \"&" +
+    "INDEX(FILTER(" + C("Time") + "," + C("Club ID") + "=c," + C("Session ID") + "=s),1),s)))," +
+    "MAP(" + fk("First name") + "," + fk("Surname") + ",LAMBDA(a,b,a&\" \"&b))," +
+    fk("Year group") + "," + fk("Medical / additional needs") + "," + fk("Photo permission") + "," +
+    "MAP(kref,LAMBDA(r," + lookup(B, "Parent name", "Booking ID", "r") + "))," +
+    "MAP(kref,LAMBDA(r," + lookup(B, "Parent mobile", "Booking ID", "r") + "))," +
+    "MAP(kref,LAMBDA(r,IFERROR(INDEX(FILTER(" + B("Emergency contact") + "," + B("Booking ID") + "=r),1)&\", \"&" +
+    "INDEX(FILTER(" + B("Emergency phone") + "," + B("Booking ID") + "=r),1),\"\")))," +
+    "kref),1,TRUE,2,TRUE,3,TRUE))," +
+    "VSTACK(" +
+    row10("Places per session") + "," +
+    '{"Club","Session","Time","Year groups","Booked","Places","Left","Booking open","",""},' +
     "places," +
-    '"",' +
-    '"Children booked",' +
+    row10("") + "," +
+    row10("Children booked") + "," +
     '{"Club","Session","Child","Year group","Medical / needs","Photos OK","Parent","Mobile","Emergency contact","Booking ref"},' +
-    'kids),"")))';
+    "kids))";
   sh.getRange("A13").setFormula(f);
 
   var area = sh.getRange("A13:J1000");
@@ -850,7 +883,7 @@ function buildDashboard() {
   sh.getRange("A13:J1000").setVerticalAlignment("top").setWrap(true);
   sh.setHiddenGridlines(true);
 
-  var p = sh.protect().setDescription("Dashboard: formulas only");
+  var p = sh.protect().setDescription(tabName + ": formulas only");
   p.setWarningOnly(true);
   SpreadsheetApp.flush();
   return "Dashboard built";
