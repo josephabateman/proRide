@@ -36,7 +36,7 @@ test("shows the booked pop-up with the child, session and email message once pay
   const dialog = await screen.findByRole("alertdialog");
   expect(dialog).toHaveTextContent("Ella is booked!");
   expect(dialog).toHaveTextContent("Ella is booked onto Session 1, 3.30–4.10pm.");
-  expect(dialog).toHaveTextContent("Cottingley Village Primary School, Mondays, Mon 11 Jan 2027 to Mon 8 Feb 2027 (5 sessions).");
+  expect(dialog).toHaveTextContent("Cottingley Village Primary School, Mondays, 11 Jan to 8 Feb 2027 (5 sessions).");
   expect(dialog).toHaveTextContent("A confirmation has been sent to your email inbox (ph…@example.com)");
   expect(dialog).toHaveTextContent("FW-TEST1234");
   expect(confirmPayment).toHaveBeenCalledWith("cs_test_abc123");
@@ -96,4 +96,21 @@ test("shows no 'booked' pop-up when the payment isn't confirmed", async () => {
   renderBooked();
   expect(await screen.findByText("Thanks for booking")).toBeInTheDocument();
   expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+
+describe("dateRange", () => {
+  const { dateRange } = require("./FreewheelerzBooked");
+  test("drops the repeated weekday and the shared year", () => {
+    expect(dateRange("Mon 11 Jan 2027", "Mon 8 Feb 2027", "Monday")).toBe("11 Jan to 8 Feb 2027");
+  });
+  test("keeps both years when they differ", () => {
+    expect(dateRange("Mon 7 Dec 2026", "Mon 4 Jan 2027", "Monday")).toBe("7 Dec 2026 to 4 Jan 2027");
+  });
+  test("keeps the weekday when no day is shown", () => {
+    expect(dateRange("Mon 11 Jan 2027", "Mon 8 Feb 2027", "")).toBe("Mon 11 Jan to Mon 8 Feb 2027");
+  });
+  test("a single date stays as it is", () => {
+    expect(dateRange("Mon 11 Jan 2027", "Mon 11 Jan 2027", "Monday")).toBe("11 Jan 2027");
+  });
 });

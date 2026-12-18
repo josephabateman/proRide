@@ -11,10 +11,18 @@ const fw = content.freewheelerz;
 const email = fw.parentsEmail || content.contact.email;
 
 
-// Joins names the way people say them: "Ella", "Ella and Sam", "Ella, Sam and Zoe".
-function joinNames(names) {
-  if (names.length <= 1) return names.join("");
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+// "Mon 11 Jan 2027" + "Mon 8 Feb 2027" on Mondays -> "11 Jan to 8 Feb 2027", so the pop-up
+// doesn't say "Mondays, Mon 11 Jan…". The weekday is only dropped when the day is already shown,
+// and the first year is only dropped when both dates are in the same year.
+export function dateRange(first, last, day) {
+  const tidy = (s) => (day ? String(s || "").replace(/^[A-Za-z]{3,9},?\s+/, "") : String(s || ""));
+  let a = tidy(first);
+  const b = last && last !== first ? tidy(last) : "";
+  if (!b) return a;
+  const yearA = a.match(/\s(\d{4})$/);
+  const yearB = b.match(/\s(\d{4})$/);
+  if (yearA && yearB && yearA[1] === yearB[1]) a = a.slice(0, -5);
+  return `${a} to ${b}`;
 }
 
 // The pop-up parents see the moment their payment is confirmed. It says each child is booked,
@@ -78,8 +86,7 @@ function BookedPopup({ booking, onClose }) {
           {booking.venue && booking.firstDate && (
             <p className="fw-modal__when">
               {booking.venue}, {booking.day ? `${booking.day}s, ` : ""}
-              {booking.firstDate}
-              {booking.lastDate && booking.lastDate !== booking.firstDate ? ` to ${booking.lastDate}` : ""}
+              {dateRange(booking.firstDate, booking.lastDate, booking.day)}
               {booking.sessionCount ? ` (${booking.sessionCount} sessions)` : ""}.
             </p>
           )}
