@@ -1,0 +1,211 @@
+// Click-through tests for the admin page. Run with:  node booking/admin/Page.test.js
+// Loads the real Index.html in a fake browser (jsdom) and connects its google.script.run calls to the
+// real server code (AdminApp.gs) running against a fake Sheet, so what is tested is what Phil will use.
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const { JSDOM } = require("jsdom");
+const { boot, seed } = require("./harness");
+
+const html = fs.readFileSync(path.join(__dirname, "Index.html"), "utf8");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function runner(t) {
+  function chain(ok, fail) {
+    return new Proxy({}, {
+      get(_, name) {
+        if (name === "withSuccessHandler") return (f) => chain(f, fail);
+        if (name === "withFailureHandler") return (f) => chain(ok, f);
+        return (...args) => setTimeout(() => {
+          let result;
+          try { result = JSON.parse(JSON.stringify(t.ctx[name](...args) ?? null)); } catch (e) { if (fail) fail(e); return; }
+          if (ok) ok(result);
+        }, 0);
+      },
+    });
+  }
+  return chain(null, null);
+}
+
+async function open(t, confirmAnswer = true) {
+  const dom = new JSDOM(html, {
+    runScripts: "dangerously", pretendToBeVisual: true, url: "https://example.test/",
+    beforeParse(w) {
+      w.google = { script: { run: runner(t) } };
+      w.__confirms = []; w.__prompts = []; w.__printed = 0;
+      w.confirm = (q) => { w.__confirms.push(q); return confirmAnswer; };
+      w.prompt = (q) => { w.__prompts.push(q); return null; };
+      w.print = () => { w.__printed++; };
+      w.scrollTo = () => {};
+    },
+  });
+  const w = dom.window, d = w.document;
+  const api = {
+    w, d,
+    text: () => d.getElementById("view").textContent,
+    async until(cond, what) {
+      for (let i = 0; i < 100; i++) { if (cond()) return; await sleep(10); }
+      throw new Error("Timed out waiting for " + what + ". Page shows: " + api.text().slice(0, 300));
+    },
+    click(el) { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); },
+    type(el, value) { el.value = value; el.dispatchEvent(new w.Event("input", { bubbles: true })); el.dispatchEvent(new w.Event("change", { bubbles: true })); },
+    tick(el, on) { el.checked = on; el.dispatchEvent(new w.Event("change", { bubbles: true })); },
+    tab(name) { api.click(d.querySelector('#tabs button[data-tab="' + name + '"]')); },
+  };
+  await api.until(() => /Children booked/.test(api.text()) || /No clubs yet/.test(api.text()), "the overview");
+  return api;
+}
+
+let passed = 0;
+async function test(name, fn) {
+  try { await fn(); passed++; } catch (e) { console.error("FAIL: " + name + "\n  " + (e.stack || e)); process.exitCode = 1; }
+}
+
+(async () => {
+  await test("overview shows the numbers, a FULL session and a note about test bookings", async () => {
+    const t = boot(); seed(t); const p = await open(t);
+    const txt = p.text();
+    assert.ok(/Cottingley/.test(txt) && /£230\.00/.test(txt) && /£75\.00/.test(txt) && /£155\.00/.test(txt), txt);
+    assert.ok(/FULL/.test(txt), "session 2 has no places left");
+    assert.ok(/1 test booking is in the Sheet/.test(txt));
+    assert.ok(/Latest bookings/.test(txt) && /Dan Fox/.test(txt));
+    assert.ok(!p.d.getElementById("mode").hidden);
+  });
+
+  await test("bookings: filters, search, and the contact buttons", async () => {
+    const t = boot(); seed(t); const p = await open(t);
+    p.tab("bookings");
+    await p.until(() => p.d.getElementById("q"), "the bookings list");
+    let list = p.d.getElementById("list").textContent;
+    assert.ok(/Alice Smith/.test(list) && /Bob Jones/.test(list) && /Hal Pine/.test(list), "paid and part-refunded are under Paid");
+    assert.ok(!/Cara Lee/.test(list) && !/Dan Fox/.test(list) && !/Fay Ode/.test(list));
+    p.type(p.d.getElementById("q"), "jones");
+    list = p.d.getElementById("list").textContent;
+    assert.ok(/Bob Jones/.test(list) && !/Alice Smith/.test(list));
+    p.type(p.d.getElementById("q"), "ELLA");
+    assert.ok(/Alice Smith/.test(p.d.getElementById("list").textContent), "child's first name finds the booking");
+    p.type(p.d.getElementById("q"), "");
+    p.click(p.d.querySelector('[data-act="filter"][data-v="refunded"]'));
+    list = p.d.getElementById("list").textContent;
+    assert.ok(/Cara Lee/.test(list) && /Hal Pine/.test(list) && !/Alice Smith/.test(list));
+    p.click(p.d.querySelector('[data-act="filter"][data-v="paying"]'));
+    assert.ok(/Dan Fox/.test(p.d.getElementById("list").textContent));
+    p.click(p.d.querySelector('[data-act="filter"][data-v="all"]'));
+    assert.ok(/Fay Ode/.test(p.d.getElementById("list").textContent));
+    // open one booking
+    p.type(p.d.getElementById("q"), "alice");
+    p.click(p.d.querySelector(".item .head"));
+    assert.ok(p.d.querySelector(".item.open"));
+    assert.ok(p.d.querySelector('a[href="tel:07700900111"]'), "tap to call");
+    assert.ok(p.d.querySelector('a[href="mailto:alice@example.com"]'), "tap to email");
+    assert.ok(p.d.querySelector('a[href^="https://dashboard.stripe.com/payments/pi_abc123"]'), "link to the payment in Stripe");
+  });
+
+  await test("bookings: a test-mode booking links to Stripe's test dashboard and is marked TEST", async () => {
+    const t = boot(); seed(t); const p = await open(t);
+    p.tab("bookings"); await p.until(() => p.d.getElementById("q"), "list");
+    p.type(p.d.getElementById("q"), "gus");
+    assert.ok(/TEST/.test(p.d.getElementById("list").textContent));
+    assert.ok(p.d.querySelector('a[href^="https://dashboard.stripe.com/test/payments/"]'));
+  });
+
+  await test("things parents type are shown as text, never run as page code", async () => {
+    const t = boot(); seed(t);
+    t.sheets.Bookings.rows[1][5] = '<img src=x onerror="window.__pwned=1">Alice';   // Parent name
+    t.sheets.Bookings.rows[1][6] = '"><script>window.__pwned=1</script>@x.com';        // Parent email
+    t.sheets.Children.rows[2][9] = 'Asthma <b>inhaler</b>';
+    const p = await open(t);
+    p.tab("bookings"); await p.until(() => p.d.getElementById("q"), "list");
+    p.type(p.d.getElementById("q"), "jones");
+    p.click(p.d.querySelector(".item .head"));
+    assert.ok(p.d.getElementById("list").textContent.includes("Asthma <b>inhaler</b>"), "shown literally");
+    p.type(p.d.getElementById("q"), "");
+    p.click(p.d.querySelector('[data-act="filter"][data-v="all"]'));
+    assert.strictEqual(p.d.querySelector("#list img"), null);
+    assert.strictEqual(p.d.querySelector("#list script"), null);
+    p.click(p.d.querySelector(".item .head")); // open the first booking in the list too
+    Array.from(p.d.querySelectorAll("#list a")).forEach((a) => assert.ok(!/script|onerror/i.test(a.getAttribute("href") || ""), "no link may carry page code"));
+    assert.strictEqual(p.w.__pwned, undefined);
+  });
+
+  await test("registers: paid children by session, medical notes shown, print works", async () => {
+    const t = boot(); seed(t); const p = await open(t);
+    p.tab("registers");
+    await p.until(() => p.d.querySelector("table.reg"), "the register");
+    const txt = p.text();
+    assert.ok(/Session 1, 3\.30–4\.10pm/.test(txt) && /Zed Jones/.test(txt) && /Ella Smith/.test(txt) && /Amy Jones/.test(txt));
+    assert.ok(!/Max Lee/.test(txt) && !/Ivy Fox/.test(txt), "refunded and unpaid children are not on the register");
+    assert.ok(p.d.querySelector(".warn") && /Asthma <b>inhaler<\/b>/.test(p.d.querySelector(".warn").textContent));
+    assert.ok(p.d.querySelectorAll("#regdate option").length === 5, "choose any of the five dates");
+    p.click(p.d.querySelector('[data-act="print"]'));
+    assert.strictEqual(p.w.__printed, 1);
+  });
+
+  await test("clubs: closing a session asks first, and does nothing if you say no", async () => {
+    const t = boot(); seed(t); const no = await open(t, false);
+    no.tab("clubs"); await no.until(() => /Add a new club/.test(no.text()), "clubs");
+    no.click(no.d.querySelector('[data-act="setopen"][data-session="S2"]'));
+    assert.ok(/Close booking for Session 2 at Cottingley/.test(no.w.__confirms[0]), no.w.__confirms[0]);
+    await sleep(30);
+    assert.strictEqual(t.sheets.Clubs.rows[2][14], "yes");
+
+    const t2 = boot(); seed(t2); const yes = await open(t2, true);
+    yes.tab("clubs"); await yes.until(() => /Add a new club/.test(yes.text()), "clubs");
+    yes.click(yes.d.querySelector('[data-act="setopen"][data-session="S2"]'));
+    await yes.until(() => /Closed: Session 2 at Cottingley/.test(yes.text()), "the confirmation");
+    assert.strictEqual(t2.sheets.Clubs.rows[2][14], "no");
+    assert.strictEqual(t2.sheets.Clubs.rows[1][14], "yes");
+    assert.ok(/free[w]heelerz\/book\/\?club=cot-2027-1/i.test(yes.text()) || /proridecoaching\.co\.uk\/freewheelerz\/book\/\?club=cot-2027-1/.test(yes.text()), "the club's own booking link is shown");
+  });
+
+  await test("clubs: adding a new club end to end, and a mistake keeps what was typed", async () => {
+    const t = boot(); seed(t); const p = await open(t);
+    p.tab("clubs"); await p.until(() => /Add a new club/.test(p.text()), "clubs");
+    p.click(p.d.querySelector('[data-act="newclub"]'));
+    p.type(p.d.getElementById("f-clubName"), "Poplar Street");
+    p.type(p.d.getElementById("f-venue"), "Poplar Street Primary School");
+    p.type(p.d.getElementById("f-address"), "Poplar Street, Audenshaw M34 5AB (in the hall)");
+    // first date: a future Wednesday
+    let d = new Date(Date.now() + 30 * 864e5); while (d.getUTCDay() !== 3) d = new Date(d.getTime() + 864e5);
+    const first = d.toISOString().slice(0, 10);
+    p.type(p.d.getElementById("f-first"), first);
+    p.type(p.d.getElementById("f-weeks"), "3");
+    p.click(p.d.querySelector('[data-act="filldates"]'));
+    assert.strictEqual(p.d.getElementById("f-dates").value.split(",").length, 3);
+    assert.strictEqual(p.d.getElementById("f-day").value, "Wednesday");
+    p.type(p.d.querySelector('input[data-k="time"]'), "3.30–4.10pm");
+    p.type(p.d.querySelector('input[data-k="ages"]'), "For younger riders: Nursery");
+    p.tick(p.d.querySelector('input[data-g="Nursery"]'), true);
+    // a mistake first: put a Thursday in the dates
+    const good = p.d.getElementById("f-dates").value;
+    p.type(p.d.getElementById("f-dates"), new Date(d.getTime() + 864e5).toISOString().slice(0, 10));
+    p.click(p.d.querySelector('[data-act="checkform"]'));
+    await p.until(() => p.d.querySelector('[data-act="saveclub"]'), "the check screen");
+    p.click(p.d.querySelector('[data-act="saveclub"]'));
+    await p.until(() => /not a Wednesday/.test(p.text()), "the error message");
+    assert.strictEqual(p.d.getElementById("f-clubName").value, "Poplar Street", "what was typed is kept");
+    assert.strictEqual(t.sheets.Clubs.rows.length, 3, "nothing written yet");
+    // fix and save
+    p.type(p.d.getElementById("f-dates"), good);
+    p.click(p.d.querySelector('[data-act="checkform"]'));
+    await p.until(() => /Check the details/.test(p.text()) && /It will start CLOSED/.test(p.text()), "the check screen");
+    p.click(p.d.querySelector('[data-act="saveclub"]'));
+    await p.until(() => /Club added/.test(p.text()), "the success screen");
+    assert.ok(new RegExp("poplar-street-" + first.slice(0, 4) + "-1").test(p.text()));
+    assert.strictEqual(t.sheets.Clubs.rows.length, 4);
+    assert.strictEqual(t.sheets.Clubs.rows[3][14], "no");
+    p.click(p.d.querySelector('[data-act="backtoclubs"]'));
+    await p.until(() => /Poplar Street Primary School/.test(p.text()), "the new club in the list");
+  });
+
+  await test("a person who isn't allowed sees a clear message, not data", async () => {
+    const t = boot({ email: "stranger@example.com" }); seed(t);
+    const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://example.test/", beforeParse(w) { w.google = { script: { run: runner(t) } }; } });
+    await sleep(100);
+    const txt = dom.window.document.getElementById("view").textContent;
+    assert.ok(/isn't allowed/.test(txt), txt);
+    assert.ok(!/Alice|Smith|07700/.test(txt));
+  });
+
+  console.log(passed + " admin page checks passed");
+})();

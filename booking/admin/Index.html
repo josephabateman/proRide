@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Freewheelerz admin</title>
+<style>
+  :root { --ink:#1c2733; --muted:#5d6b7a; --line:#dde3ea; --bg:#f4f7fa; --card:#fff; --blue:#1d6fb8; --green:#1f8a4c;
+          --amber:#b86e00; --red:#c0392b; --grey:#7a8794; }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin:0; font:16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:var(--bg); padding-bottom:84px; }
+  header.top { position:sticky; top:0; z-index:5; display:flex; align-items:center; gap:10px; padding:12px 16px; background:var(--blue); color:#fff; }
+  header.top h1 { margin:0; font-size:1.15rem; flex:1; }
+  header.top button { background:rgba(255,255,255,.18); color:#fff; border:0; border-radius:8px; padding:8px 12px; font-size:1rem; }
+  #mode { font-size:.75rem; font-weight:700; padding:3px 8px; border-radius:99px; background:#fff; color:var(--blue); }
+  nav.tabs { position:fixed; left:0; right:0; bottom:0; z-index:5; display:flex; background:#fff; border-top:1px solid var(--line); }
+  nav.tabs button { flex:1; border:0; background:none; padding:12px 4px 14px; font-size:.82rem; color:var(--muted); border-top:3px solid transparent; }
+  nav.tabs button.on { color:var(--blue); font-weight:700; border-top-color:var(--blue); }
+  main { max-width:900px; margin:0 auto; padding:14px; }
+  h2 { font-size:1.1rem; margin:0 0 4px; }
+  h3 { font-size:1rem; margin:16px 0 6px; }
+  .muted { color:var(--muted); font-size:.9rem; }
+  .cards { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; margin-bottom:12px; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; }
+  .stat b { display:block; font-size:1.5rem; line-height:1.2; }
+  .stat span { color:var(--muted); font-size:.85rem; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+  .sess { padding:10px 0; border-top:1px solid var(--line); }
+  .sess:first-of-type { border-top:0; }
+  .sess-h { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .bar { height:10px; border-radius:99px; background:#e8edf2; overflow:hidden; margin:8px 0 4px; }
+  .bar span { display:block; height:100%; background:var(--green); }
+  .bar.full span { background:var(--red); }
+  .chip { display:inline-block; font-size:.72rem; font-weight:700; padding:2px 8px; border-radius:99px; background:#e8edf2; color:var(--grey); letter-spacing:.02em; }
+  .chip.green { background:#dff3e8; color:var(--green); } .chip.amber { background:#fdf0d5; color:var(--amber); }
+  .chip.red { background:#fbe3e0; color:var(--red); } .chip.blue { background:#dcebf8; color:var(--blue); }
+  .row { display:flex; justify-content:space-between; gap:10px; align-items:center; }
+  .item { background:var(--card); border:1px solid var(--line); border-radius:12px; margin-bottom:8px; }
+  .item > .head { padding:12px 14px; cursor:pointer; }
+  .item .body { display:none; padding:0 14px 14px; border-top:1px solid var(--line); }
+  .item.open .body { display:block; }
+  .kid { background:var(--bg); border-radius:10px; padding:10px; margin-top:8px; }
+  .warn { color:var(--red); font-weight:700; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0 2px; }
+  a.btn, button.btn { display:inline-block; text-decoration:none; background:var(--blue); color:#fff; border:0; border-radius:10px; padding:10px 14px; font-size:1rem; font-weight:600; cursor:pointer; }
+  a.btn.light, button.btn.light { background:#e6eef7; color:var(--blue); }
+  button.btn.danger { background:var(--red); }
+  button.btn:disabled { opacity:.5; }
+  input, select, textarea { width:100%; font:inherit; padding:10px; border:1px solid #c4ced9; border-radius:10px; background:#fff; color:var(--ink); }
+  textarea { min-height:70px; }
+  label { display:block; font-weight:600; margin:12px 0 4px; }
+  label.check { font-weight:400; display:flex; gap:8px; align-items:flex-start; margin:6px 0; }
+  label.check input { width:auto; margin-top:4px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .filters { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0; }
+  .filters button { border:1px solid var(--line); background:#fff; border-radius:99px; padding:7px 14px; font-size:.92rem; color:var(--ink); }
+  .filters button.on { background:var(--blue); color:#fff; border-color:var(--blue); }
+  .banner { border-radius:10px; padding:10px 12px; margin:0 0 12px; }
+  .banner.err { background:#fbe3e0; color:#7d1f15; } .banner.ok { background:#dff3e8; color:#14532d; } .banner.info { background:#fdf0d5; color:#6b4200; }
+  table.reg { width:100%; border-collapse:collapse; font-size:.9rem; background:#fff; }
+  table.reg th, table.reg td { border:1px solid #9aa6b2; padding:6px 7px; text-align:left; vertical-align:top; }
+  table.reg th { background:#eef2f6; }
+  .box { display:inline-block; width:18px; height:18px; border:2px solid #444; border-radius:3px; }
+  .reg-wrap { overflow-x:auto; }
+  .reg-title { display:none; }
+  .linkbox { word-break:break-all; background:var(--bg); padding:8px; border-radius:8px; font-size:.85rem; }
+  @media (min-width:720px) {
+    .cards { grid-template-columns:repeat(5,1fr); }
+    body { padding-bottom:0; }
+    nav.tabs { position:sticky; top:52px; bottom:auto; border-top:0; border-bottom:1px solid var(--line); justify-content:center; }
+    nav.tabs button { flex:0 0 150px; border-top:0; border-bottom:3px solid transparent; padding:12px 4px; }
+    nav.tabs button.on { border-bottom-color:var(--blue); }
+  }
+  @media print {
+    body { background:#fff; padding:0; font-size:12px; }
+    header.top, nav.tabs, .noprint { display:none !important; }
+    main { max-width:none; padding:0; }
+    .reg-title { display:block; margin:0 0 8px; }
+    .session-block { page-break-after:always; }
+    .session-block:last-child { page-break-after:auto; }
+    .reg-wrap { overflow:visible; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Freewheelerz admin</h1>
+  <span id="mode" hidden></span>
+  <button id="refresh" type="button" aria-label="Refresh">&#8635; Refresh</button>
+</header>
+<nav class="tabs" id="tabs">
+  <button type="button" data-tab="overview" class="on">Overview</button>
+  <button type="button" data-tab="bookings">Bookings</button>
+  <button type="button" data-tab="registers">Registers</button>
+  <button type="button" data-tab="clubs">Clubs</button>
+</nav>
+<main id="view"><p class="muted">Loading…</p></main>
+
+<script>
+(function () {
+  "use strict";
+  var MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  var state = { tab: "overview", overview: null, bookings: null, clubs: null, register: null, regClub: "", regDate: "",
+    filter: "paid", q: "", open: {}, form: null, formStep: "edit", message: null, loadedAt: {} };
+
+  // ---- small helpers ------------------------------------------------------------------------
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function money(n) { return "£" + Number(n || 0).toFixed(2); }
+  function stampText(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso || "");
+    return m ? Number(m[3]) + " " + MONTHS[Number(m[2]) - 1] + ", " + m[4] + ":" + m[5] : (iso || "");
+  }
+  function dateText(iso) {
+    var d = new Date(iso + "T12:00:00Z");
+    if (isNaN(d)) return iso;
+    return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  }
+  function phoneHref(p) { return "tel:" + String(p || "").replace(/[^\d+]/g, ""); }
+  function emailOk(e) { return /^[^@\s<>"']+@[^@\s<>"']+\.[^@\s<>"']+$/.test(e || ""); }
+  function call(name) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return new Promise(function (resolve, reject) {
+      var r = google.script.run.withSuccessHandler(resolve).withFailureHandler(reject);
+      r[name].apply(r, args);
+    });
+  }
+  function errText(e) {
+    var m = String((e && e.message) || e || "Something went wrong").replace(/^Error:\s*/, "");
+    return /Not allowed/i.test(m) ? "Sorry, this Google account isn't allowed in." : m;
+  }
+  function chip(text, cls) { return '<span class="chip ' + (cls || "") + '">' + esc(text) + "</span>"; }
+  function statusChip(s) {
+    var map = { "PAID": "green", "HELD": "amber", "REFUNDED": "blue", "PART REFUNDED": "blue", "EXPIRED": "", "CANCELLED": "" };
+    var label = s === "HELD" ? "PAYING NOW" : s;
+    return chip(label, map[s] || "");
+  }
+  function banner() {
+    if (!state.message) return "";
+    var m = state.message;
+    return '<div class="banner ' + m.kind + '">' + esc(m.text) + "</div>";
+  }
+  function say(kind, text) { state.message = text ? { kind: kind, text: text } : null; }
+
+  // ---- loading ------------------------------------------------------------------------------
+  function load(what, force) {
+    var fn = { overview: "api_overview", bookings: "api_bookings", clubs: "api_clubs" }[what];
+    if (!force && state[what] && Date.now() - (state.loadedAt[what] || 0) < 20000) return Promise.resolve();
+    return call(fn).then(function (d) { state[what] = d; state.loadedAt[what] = Date.now(); if (what === "overview") showMode(d); });
+  }
+  function showMode(d) {
+    var el = document.getElementById("mode");
+    el.hidden = false;
+    el.textContent = d.totals.testBookings > 0 && d.totals.paidBookings === 0 ? "TEST DATA" : "LIVE";
+  }
+  function go(tab, force) {
+    state.tab = tab;
+    Array.prototype.forEach.call(document.querySelectorAll("#tabs button"), function (b) {
+      b.className = b.getAttribute("data-tab") === tab ? "on" : "";
+    });
+    var need = tab === "registers" ? "clubs" : tab;
+    if (tab === "registers") state.register = null; // always fetch the latest list
+    document.getElementById("view").innerHTML = banner() + '<p class="muted">Loading…</p>';
+    return load(need, force).then(function () {
+      if (tab === "registers" && !state.register) return loadRegister();
+    }).then(render).catch(function (e) {
+      say("err", errText(e));
+      document.getElementById("view").innerHTML = banner();
+    });
+  }
+  function loadRegister() {
+    if (!state.clubs || !state.clubs.clubs.length) return Promise.resolve();
+    var ids = state.clubs.clubs.map(function (c) { return c.clubId; });
+    if (ids.indexOf(state.regClub) < 0) state.regClub = ids[0];
+    return call("api_register", state.regClub).then(function (r) {
+      state.register = r;
+      if (r.dates.indexOf(state.regDate) < 0) {
+        var today = new Date().toISOString().slice(0, 10);
+        state.regDate = r.dates.filter(function (d) { return d >= today; })[0] || r.dates[0] || "";
+      }
+    });
+  }
+
+  // ---- overview -----------------------------------------------------------------------------
+  function viewOverview() {
+    var d = state.overview, t = d.totals, h = banner();
+    h += '<div class="cards">' +
+      stat(t.children, "Children booked") + stat(t.paidBookings, "Paid bookings") +
+      stat(money(t.taken), "Money taken") + stat(money(t.refunded), "Refunded") + stat(money(t.net), "Kept (before Stripe fees)") + "</div>";
+    if (t.testBookings) h += '<div class="banner info">' + t.testBookings + " test booking" + (t.testBookings === 1 ? " is" : "s are") + " in the Sheet and not counted in the money above.</div>";
+    if (!d.clubs.length) h += '<div class="panel">No clubs yet. Add one on the Clubs tab.</div>';
+    d.clubs.forEach(function (c) {
+      h += '<article class="panel"><h2>' + esc(c.name) + "</h2><div class=\"muted\">" + esc(c.venue) + " · " + esc(c.day) + "s" +
+        (c.dates.length ? " · " + esc(dateText(c.dates[0])) + " to " + esc(dateText(c.dates[c.dates.length - 1])) : "") + "</div>";
+      c.sessions.forEach(function (s) {
+        var used = s.booked + s.held, pct = s.places ? Math.min(100, Math.round(used / s.places * 100)) : 0;
+        var tag = !s.open ? chip("CLOSED") : (s.left === 0 ? chip("FULL", "red") : chip("OPEN", "green"));
+        h += '<div class="sess"><div class="sess-h"><b>' + esc(s.name) + "</b> " + esc(s.time) + " " + tag + "</div>" +
+          '<div class="muted">' + esc(s.ages) + "</div>" +
+          '<div class="bar' + (s.left === 0 ? " full" : "") + '"><span style="width:' + pct + '%"></span></div>' +
+          "<div><b>" + s.booked + "</b> booked" + (s.held ? ", " + s.held + " paying now" : "") + " · <b>" + s.left + "</b> left of " + s.places +
+          " · " + money(s.money) + "</div></div>";
+      });
+      h += '<div class="muted" style="margin-top:8px">Taken ' + money(c.taken) + " · refunded " + money(c.refunded) + " · kept " + money(c.net) + "</div></article>";
+    });
+    h += "<h3>Latest bookings</h3>";
+    if (!d.recent.length) h += '<p class="muted">No bookings yet.</p>';
+    d.recent.forEach(function (b) {
+      h += '<div class="item"><div class="head" data-act="gobooking" data-id="' + esc(b.id) + '"><div class="row"><b>' + esc(b.parent) + "</b>" + statusChip(b.status) + "</div>" +
+        '<div class="muted">' + esc(b.kids.join(", ")) + " · " + esc(b.club) + " · " + money(b.total) + " · " + esc(stampText(b.created)) + "</div></div></div>";
+    });
+    h += '<p class="muted">Updated ' + esc(stampText(d.now)) + "</p>";
+    return h;
+  }
+  function stat(v, label) { return '<div class="stat"><b>' + esc(v) + "</b><span>" + esc(label) + "</span></div>"; }
+
+  // ---- bookings -----------------------------------------------------------------------------
+  var FILTERS = [["paid", "Paid"], ["paying", "Paying now"], ["refunded", "Refunded"], ["all", "All"]];
+  function matchesFilter(b) {
+    if (state.filter === "paid") return b.status === "PAID" || b.status === "PART REFUNDED";
+    if (state.filter === "paying") return b.status === "HELD";
+    if (state.filter === "refunded") return b.status === "REFUNDED" || b.status === "PART REFUNDED";
+    return true;
+  }
+  function matchesQuery(b) {
+    var q = state.q.trim().toLowerCase();
+    if (!q) return true;
+    var hay = [b.id, b.parent, b.email, b.mobile, b.club].concat(b.kids.map(function (k) { return k.name; })).join(" ").toLowerCase();
+    return q.split(/\s+/).every(function (w) { return hay.indexOf(w) >= 0 || hay.replace(/\s/g, "").indexOf(w.replace(/\s/g, "")) >= 0; });
+  }
+  function viewBookings() {
+    var h = banner() + '<input id="q" type="search" placeholder="Search name, email, phone, child or booking ref" value="' + esc(state.q) + '" autocomplete="off">';
+    h += '<div class="filters">' + FILTERS.map(function (f) {
+      return '<button type="button" data-act="filter" data-v="' + f[0] + '" class="' + (state.filter === f[0] ? "on" : "") + '">' + f[1] + "</button>";
+    }).join("") + "</div>";
+    return h + '<div id="list">' + bookingList() + "</div>";
+  }
+  function bookingList() {
+    var list = state.bookings.bookings.filter(function (b) { return matchesFilter(b) && matchesQuery(b); });
+    if (!list.length) return '<p class="muted">Nothing found.</p>';
+    return list.map(bookingItem).join("") + '<p class="muted">' + list.length + " shown</p>";
+  }
+  function bookingItem(b) {
+    var open = state.open[b.id];
+    var h = '<div class="item' + (open ? " open" : "") + '" data-id="' + esc(b.id) + '"><div class="head" data-act="toggle" data-id="' + esc(b.id) + '">' +
+      '<div class="row"><b>' + esc(b.parent) + "</b><span>" + (b.mode && b.mode !== "live" ? chip("TEST") + " " : "") + statusChip(b.status) + "</span></div>" +
+      '<div class="muted">' + esc(b.kids.map(function (k) { return k.name; }).join(", ")) + " · " + esc(b.club) + " · " + money(b.total) +
+      (b.refunded ? " (refunded " + money(b.refunded) + ")" : "") + " · " + esc(stampText(b.created)) + "</div></div>";
+    h += '<div class="body"><div class="actions">';
+    if (b.mobile) h += '<a class="btn" href="' + esc(phoneHref(b.mobile)) + '">Call ' + esc(b.mobile) + "</a>";
+    if (emailOk(b.email)) h += '<a class="btn light" href="mailto:' + esc(b.email) + '">Email</a>';
+    if (b.payment) h += '<a class="btn light" target="_blank" rel="noopener" href="https://dashboard.stripe.com/' + (b.mode === "test" ? "test/" : "") + "payments/" + esc(b.payment) + '">Open in Stripe</a>';
+    h += "</div>";
+    h += '<p class="muted">' + esc(b.email) + "<br>Booking ref " + esc(b.id) + (b.paidAt ? " · paid " + esc(stampText(b.paidAt)) : "") + "</p>";
+    h += "<p><b>Emergency contact:</b> " + esc(b.emergency) + (b.emergencyPhone ? ' · <a href="' + esc(phoneHref(b.emergencyPhone)) + '">' + esc(b.emergencyPhone) + "</a>" : "") + "</p>";
+    b.kids.forEach(function (k) {
+      h += '<div class="kid"><b>' + esc(k.name) + "</b> · " + esc(k.year) + " · born " + esc(k.dob) + "<br>" + esc(k.session) + " · " + money(k.price) +
+        "<br>School: " + esc(k.school) + "<br>" +
+        (k.needs ? '<span class="warn">Medical / needs:</span> ' + esc(k.needs) : "No medical or additional needs given") +
+        "<br>Photos OK: " + esc(k.photos || "No") + (k.tall ? " · tall for age" : "") + "</div>";
+    });
+    return h + "</div></div>";
+  }
+
+  // ---- registers ----------------------------------------------------------------------------
+  function viewRegisters() {
+    if (!state.clubs.clubs.length) return banner() + '<div class="panel">No clubs yet.</div>';
+    var r = state.register;
+    var h = banner() + '<div class="noprint"><div class="grid2"><div><label for="regclub">Club</label><select id="regclub">' +
+      state.clubs.clubs.map(function (c) { return '<option value="' + esc(c.clubId) + '"' + (c.clubId === state.regClub ? " selected" : "") + ">" + esc(c.name) + "</option>"; }).join("") +
+      '</select></div><div><label for="regdate">Date</label><select id="regdate">' +
+      (r ? r.dates.map(function (d) { return '<option value="' + esc(d) + '"' + (d === state.regDate ? " selected" : "") + ">" + esc(dateText(d)) + "</option>"; }).join("") : "") +
+      '</select></div></div><div class="actions"><button class="btn" type="button" data-act="print">Print / save as PDF</button></div>' +
+      '<p class="muted">Lists children with a paid booking. Medical notes are in red.</p></div>';
+    if (!r) return h;
+    r.sessions.forEach(function (s) {
+      h += '<section class="session-block"><h2 class="reg-title">Freewheelerz · ' + esc(r.name) + " · " + esc(dateText(state.regDate)) + "</h2>" +
+        "<h3>" + esc(s.name) + ", " + esc(s.time) + " · " + s.children.length + " of " + s.places + " places</h3>" +
+        '<div class="muted">' + esc(r.venue) + "</div>";
+      if (!s.children.length) { h += '<p class="muted">No children booked yet.</p></section>'; return; }
+      h += '<div class="reg-wrap"><table class="reg"><thead><tr><th>Here</th><th>Child</th><th>Year</th><th>Medical / needs</th><th>Photos</th><th>Parent</th><th>Emergency contact</th></tr></thead><tbody>';
+      s.children.forEach(function (c) {
+        h += '<tr><td><span class="box"></span></td><td><b>' + esc(c.first + " " + c.surname) + "</b></td><td>" + esc(c.year) + "</td><td>" +
+          (c.needs ? '<span class="warn">' + esc(c.needs) + "</span>" : "") + "</td><td>" + esc(c.photos || "No") + "</td><td>" + esc(c.parent) + "<br>" + esc(c.mobile) +
+          "</td><td>" + esc(c.emergency) + "<br>" + esc(c.emergencyPhone) + "</td></tr>";
+      });
+      h += "</tbody></table></div></section>";
+    });
+    return h;
+  }
+
+  // ---- clubs --------------------------------------------------------------------------------
+  function bookingLink(id) { return "https://proridecoaching.co.uk/freewheelerz/book/?club=" + encodeURIComponent(id); }
+  function viewClubs() {
+    if (state.formStep !== "list") return viewForm();
+    var h = banner() + '<div class="actions"><button class="btn" type="button" data-act="newclub">+ Add a new club</button></div>';
+    state.clubs.clubs.forEach(function (c) {
+      var anyOpen = c.sessions.some(function (s) { return s.open; });
+      h += '<article class="panel"><div class="row"><h2>' + esc(c.name) + "</h2>" + (anyOpen ? chip("OPEN", "green") : chip("CLOSED")) + "</div>" +
+        '<div class="muted">' + esc(c.venue) + "<br>" + esc(c.address) + "<br>" + esc(c.day) + "s: " + esc(c.dates.map(dateText).join(", ")) + "</div>";
+      c.sessions.forEach(function (s) {
+        h += '<div class="sess"><div class="row"><div><b>' + esc(s.sessionName) + "</b> " + esc(s.time) + '<div class="muted">' + esc(s.ages) + " · " + s.places + " places · " + money(s.price) + " (siblings " + money(s.siblingPrice) + ")</div></div>" +
+          '<button class="btn ' + (s.open ? "light" : "") + '" type="button" data-act="setopen" data-club="' + esc(c.clubId) + '" data-session="' + esc(s.sessionId) + '" data-open="' + (s.open ? "0" : "1") + '">' + (s.open ? "Close" : "Open") + "</button></div></div>";
+      });
+      h += '<div class="muted" style="margin-top:6px">Booking link for parents (shows only this club):</div><div class="linkbox">' + esc(bookingLink(c.clubId)) + "</div>" +
+        '<div class="actions"><button class="btn light" type="button" data-act="copy" data-text="' + esc(bookingLink(c.clubId)) + '">Copy link</button>' +
+        '<button class="btn light" type="button" data-act="setopen" data-club="' + esc(c.clubId) + '" data-session="" data-open="' + (anyOpen ? "0" : "1") + '">' + (anyOpen ? "Close all sessions" : "Open all sessions") + "</button></div></article>";
+    });
+    return h;
+  }
+
+  function blankForm() {
+    return { clubName: "", venue: "", address: "", day: "Monday", first: "", weeks: "5", dates: "",
+      sessions: [{ time: "", ages: "", yearGroups: [], places: "15" }], price: "8", siblingPrice: "7", coachEmail: "", openNow: false };
+  }
+  function viewForm() {
+    var f = state.form || (state.form = blankForm()), c = state.clubs;
+    if (state.formStep === "done") return banner() + '<div class="panel"><h2>Club added</h2><p>It is <b>' + (f.openNow ? "open" : "closed") + '</b> for booking.</p>' + f._doneHtml + '<div class="actions"><button class="btn" type="button" data-act="backtoclubs">Back to clubs</button></div></div>';
+    if (state.formStep === "check") return viewCheck();
+    var h = banner() + "<h2>Add a new club</h2><p class=\"muted\">Fill this in when a school agrees to host a club. It starts closed, so nothing changes for parents until you open it.</p>";
+    h += field("Short name (e.g. the school's name)", "clubName", f.clubName) + field("Venue (full name of the school)", "venue", f.venue) +
+      field("Address, and where in the school (e.g. in the hall)", "address", f.address);
+    h += '<div class="grid2"><div><label for="f-day">Day of the week</label><select id="f-day" data-f="day">' + c.days.slice(1).concat(c.days.slice(0, 1)).map(function (d) {
+      return "<option" + (d === f.day ? " selected" : "") + ">" + esc(d) + "</option>"; }).join("") + "</select></div></div>";
+    h += '<div class="grid2"><div>' + field("First session date", "first", f.first, "date") + "</div><div>" + field("Number of weeks", "weeks", f.weeks, "number") + "</div></div>";
+    h += '<div class="actions"><button class="btn light" type="button" data-act="filldates">Fill in the dates</button></div>';
+    h += '<label for="f-dates">Session dates, year-month-day, one for each week (take out any half-term week)</label><textarea id="f-dates" data-f="dates" placeholder="2027-03-03, 2027-03-10, …">' + esc(f.dates) + "</textarea>";
+    f.sessions.forEach(function (s, i) {
+      h += '<div class="panel" style="margin-top:14px"><div class="row"><h3 style="margin:0">Session ' + (i + 1) + "</h3>" +
+        (f.sessions.length > 1 ? '<button class="btn light" type="button" data-act="rmsession" data-i="' + i + '">Remove</button>' : "") + "</div>" +
+        '<div class="grid2"><div><label>Time (e.g. 3.30–4.10pm)</label><input data-s="' + i + '" data-k="time" value="' + esc(s.time) + '"></div>' +
+        '<div><label>Places</label><input type="number" min="1" max="60" data-s="' + i + '" data-k="places" value="' + esc(s.places) + '"></div></div>' +
+        '<label>Who it\'s for (shown to parents)</label><input data-s="' + i + '" data-k="ages" placeholder="For older riders: Reception and Year 1" value="' + esc(s.ages) + '">' +
+        "<label>Year groups allowed</label>" + c.yearGroups.map(function (g) {
+          return '<label class="check"><input type="checkbox" data-s="' + i + '" data-g="' + esc(g) + '"' + (s.yearGroups.indexOf(g) >= 0 ? " checked" : "") + "> " + esc(g) + "</label>"; }).join("") + "</div>";
+    });
+    if (f.sessions.length < 4) h += '<div class="actions"><button class="btn light" type="button" data-act="addsession">+ Add another session</button></div>';
+    h += '<div class="grid2"><div>' + field("Price per session (£)", "price", f.price, "number") + "</div><div>" + field("Brother/sister price (£)", "siblingPrice", f.siblingPrice, "number") + "</div></div>";
+    h += field("Coach email (gets the register each morning; blank = " + c.defaultCoachEmail + ")", "coachEmail", f.coachEmail, "email");
+    h += '<label class="check"><input type="checkbox" data-f="openNow"' + (f.openNow ? " checked" : "") + "> Open for booking straight away (leave unticked until the website page is ready)</label>";
+    h += '<div class="actions"><button class="btn" type="button" data-act="checkform">Check it</button><button class="btn light" type="button" data-act="backtoclubs">Cancel</button></div>';
+    return h;
+  }
+  function field(label, key, val, type) {
+    return '<label for="f-' + key + '">' + esc(label) + '</label><input id="f-' + key + '" data-f="' + key + '" type="' + (type || "text") + '" value="' + esc(val) + '">';
+  }
+  function dateList(text) { return String(text || "").split(/[\s,;]+/).filter(Boolean); }
+  function payload() {
+    var f = state.form;
+    return { clubName: f.clubName, venue: f.venue, address: f.address, day: f.day, dates: dateList(f.dates),
+      sessions: f.sessions.map(function (s) { return { time: s.time, ages: s.ages, yearGroups: s.yearGroups, places: s.places }; }),
+      price: f.price, siblingPrice: f.siblingPrice, coachEmail: f.coachEmail, openNow: f.openNow };
+  }
+  function viewCheck() {
+    var f = state.form, p = payload();
+    var h = banner() + "<h2>Check the details</h2><div class=\"panel\"><b>" + esc(p.clubName) + "</b><br>" + esc(p.venue) + "<br>" + esc(p.address) + "<br>" +
+      esc(p.day) + "s: " + esc(p.dates.map(dateText).join(", ")) + "<br>" + money(p.price) + " a session, siblings " + money(p.siblingPrice) + "<br>Coach: " + esc(p.coachEmail || state.clubs.defaultCoachEmail) + "</div>";
+    p.sessions.forEach(function (s, i) {
+      h += '<div class="panel"><b>Session ' + (i + 1) + "</b>, " + esc(s.time) + "<br>" + esc(s.ages) + "<br>" + esc(s.yearGroups.join(", ")) + " · " + esc(s.places) + " places</div>";
+    });
+    h += '<p class="' + (f.openNow ? "warn" : "muted") + '">' + (f.openNow ? "It will be OPEN for booking straight away." : "It will start CLOSED for booking.") + "</p>";
+    return h + '<div class="actions"><button class="btn" type="button" data-act="saveclub" id="saveclub">Looks right: add this club</button><button class="btn light" type="button" data-act="editform">Go back and change</button></div>';
+  }
+
+  // ---- rendering and events -----------------------------------------------------------------
+  function render() {
+    var v = document.getElementById("view");
+    if (state.tab === "overview") v.innerHTML = viewOverview();
+    else if (state.tab === "bookings") v.innerHTML = viewBookings();
+    else if (state.tab === "registers") v.innerHTML = viewRegisters();
+    else v.innerHTML = viewClubs();
+  }
+  function refreshList() { var el = document.getElementById("list"); if (el) el.innerHTML = bookingList(); }
+  function copyText(text) {
+    function fallback() { window.prompt("Copy this link:", text); }
+    try { navigator.clipboard.writeText(text).then(function () { say("ok", "Link copied."); render(); }, fallback); } catch (e) { fallback(); }
+  }
+
+  document.getElementById("tabs").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    say(null); if (b.getAttribute("data-tab") === "clubs") state.formStep = "list";
+    go(b.getAttribute("data-tab"));
+  });
+  document.getElementById("refresh").addEventListener("click", function () {
+    say(null); state.register = null; go(state.tab, true);
+  });
+
+  var view = document.getElementById("view");
+  view.addEventListener("input", function (e) {
+    var t = e.target;
+    if (t.id === "q") { state.q = t.value; refreshList(); return; }
+    if (!state.form) return;
+    if (t.hasAttribute("data-f") && t.type !== "checkbox") state.form[t.getAttribute("data-f")] = t.value;
+    if (t.hasAttribute("data-k")) state.form.sessions[Number(t.getAttribute("data-s"))][t.getAttribute("data-k")] = t.value;
+  });
+  view.addEventListener("change", function (e) {
+    var t = e.target;
+    if (t.id === "regclub") { state.regClub = t.value; state.register = null; go("registers"); return; }
+    if (t.id === "regdate") { state.regDate = t.value; render(); return; }
+    if (!state.form) return;
+    if (t.type === "checkbox" && t.hasAttribute("data-g")) {
+      var s = state.form.sessions[Number(t.getAttribute("data-s"))], g = t.getAttribute("data-g"), at = s.yearGroups.indexOf(g);
+      if (t.checked && at < 0) s.yearGroups.push(g); if (!t.checked && at >= 0) s.yearGroups.splice(at, 1);
+    } else if (t.type === "checkbox" && t.hasAttribute("data-f")) {
+      state.form[t.getAttribute("data-f")] = t.checked;
+    } else if (t.tagName === "SELECT" && t.hasAttribute("data-f")) {
+      state.form[t.getAttribute("data-f")] = t.value;
+    }
+  });
+  view.addEventListener("click", function (e) {
+    var el = e.target.closest("[data-act]"); if (!el) return;
+    var act = el.getAttribute("data-act");
+    if (act === "toggle") { var id = el.getAttribute("data-id"); state.open[id] = !state.open[id]; el.parentNode.className = "item" + (state.open[id] ? " open" : ""); }
+    else if (act === "gobooking") { state.filter = "all"; state.q = el.getAttribute("data-id"); state.open[state.q] = true; go("bookings"); }
+    else if (act === "filter") { state.filter = el.getAttribute("data-v"); render(); }
+    else if (act === "print") { window.print(); }
+    else if (act === "copy") { copyText(el.getAttribute("data-text")); }
+    else if (act === "newclub") { state.form = blankForm(); state.formStep = "edit"; say(null); render(); }
+    else if (act === "backtoclubs") { state.formStep = "list"; state.form = null; say(null); render(); }
+    else if (act === "addsession") { state.form.sessions.push({ time: "", ages: "", yearGroups: [], places: "15" }); render(); }
+    else if (act === "rmsession") { state.form.sessions.splice(Number(el.getAttribute("data-i")), 1); render(); }
+    else if (act === "filldates") { fillDates(); }
+    else if (act === "checkform") { say(null); state.formStep = "check"; render(); window.scrollTo(0, 0); }
+    else if (act === "editform") { say(null); state.formStep = "edit"; render(); }
+    else if (act === "saveclub") { saveClub(el); }
+    else if (act === "setopen") { setOpen(el); }
+  });
+
+  function fillDates() {
+    var f = state.form, n = Math.max(1, Math.min(12, Number(f.weeks) || 0));
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(f.first || "");
+    if (!m) { say("err", "Please choose the first session date first."); render(); return; }
+    var out = [], d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12));
+    for (var i = 0; i < n; i++) { out.push(d.toISOString().slice(0, 10)); d = new Date(d.getTime() + 7 * 864e5); }
+    f.dates = out.join(", ");
+    var names = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+    f.day = names[new Date(out[0] + "T12:00:00Z").getUTCDay()];
+    say(null); render();
+  }
+  function saveClub(btn) {
+    btn.disabled = true; btn.textContent = "Adding…";
+    call("api_newClub", payload()).then(function (r) {
+      state.clubs = null; state.overview = null; state.register = null;
+      state.form._doneHtml = '<p>Club ID: <b>' + esc(r.clubId) + "</b></p><p><b>Next:</b> tell Claude \"add the website page for " + esc(state.form.clubName) +
+        '". It needs the club ID above. When the page is live, open the club here.</p><p class="muted">Booking link: ' + esc(bookingLink(r.clubId)) + "</p>";
+      state.formStep = "done"; say(null); return load("clubs", true);
+    }).then(render).catch(function (e) {
+      say("err", errText(e)); state.formStep = "edit"; render(); window.scrollTo(0, 0);
+    });
+  }
+  function setOpen(el) {
+    var open = el.getAttribute("data-open") === "1", club = el.getAttribute("data-club"), session = el.getAttribute("data-session");
+    var c = state.clubs.clubs.filter(function (x) { return x.clubId === club; })[0];
+    var what = (session ? "Session " + session.replace(/^S/, "") + " at " : "all sessions at ") + (c ? c.name : club);
+    var q = open ? "Open booking for " + what + "? Parents will be able to book and pay." : "Close booking for " + what + "? Parents won't be able to book it. Existing bookings are not affected.";
+    if (!window.confirm(q)) return;
+    el.disabled = true;
+    call("api_setOpen", club, session, open).then(function () {
+      say("ok", (open ? "Opened: " : "Closed: ") + what); state.overview = null; return load("clubs", true);
+    }).then(render).catch(function (e) { say("err", errText(e)); render(); });
+  }
+
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && state.tab === "overview" && Date.now() - (state.loadedAt.overview || 0) > 60000) go("overview", true);
+  });
+  go("overview", true);
+})();
+</script>
+</body>
+</html>
