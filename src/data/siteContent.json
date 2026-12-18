@@ -286,6 +286,7 @@
       {
         "name": "Cottingley",
         "slug": "cottingley",
+        "bookingClubId": "cottingley-2027-1",
         "type": "school",
         "venue": "Cottingley Village Primary School",
         "address": "Cottingley Moor Road, Bingley BD16 1SY (in the large hall)",

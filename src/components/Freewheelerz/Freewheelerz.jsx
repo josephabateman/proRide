@@ -20,9 +20,16 @@ function bookingOpen() {
   return String(fw.buttonMode).trim().toLowerCase() === "book";
 }
 
-function mainButton() {
+// A club with a "bookingClubId" (its Club ID in the bookings Sheet) sends parents to the form for that club.
+export function bookingHref(club) {
+  const id = club && String(club.bookingClubId || "").trim();
+  if (!id) return fw.bookingLink;
+  return `${fw.bookingLink}${String(fw.bookingLink).includes("?") ? "&" : "?"}club=${encodeURIComponent(id)}`;
+}
+
+function mainButton(club) {
   if (bookingOpen()) {
-    return { label: fw.bookButton, href: fw.bookingLink, external: false };
+    return { label: fw.bookButton, href: bookingHref(club), external: false };
   }
   const href =
     fw.interestFormLink ||
@@ -339,7 +346,7 @@ export function FreewheelerzClub() {
   useFreewheelerzBody();
   // An unknown or old club address goes to the main Freewheelerz page.
   if (!club) return <Redirect to="/freewheelerz" />;
-  const button = mainButton();
+  const button = mainButton(club);
 
   return (
     <div className="fw-page">

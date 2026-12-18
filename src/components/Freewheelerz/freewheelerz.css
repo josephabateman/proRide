@@ -383,6 +383,11 @@
 .fw-form__title { margin-top: 0; }
 .fw-form__sessions { padding-left: 18px; margin: 8px 0; }
 .fw-form__sessions li { margin-bottom: 6px; }
+.fw-form__clubs { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 10px; }
+.fw-form__club-link { display: block; padding: 14px 16px; border: 2px solid #d9dee4; border-radius: 12px; text-decoration: none; color: inherit; }
+.fw-form__club-link:hover, .fw-form__club-link:focus { border-color: #1d6fb8; }
+.fw-form__club-link strong { display: block; font-size: 1.05em; }
+.fw-form__club-link span { display: block; margin-top: 2px; opacity: .8; }
 .fw-form__legend {
   font-family: 'Fredoka', 'Inter', sans-serif;
   font-weight: 600;

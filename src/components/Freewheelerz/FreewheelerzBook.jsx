@@ -12,6 +12,29 @@ const email = fw.parentsEmail || content.contact.email;
 // Booking is for the first club for now, so "Register your interest" goes back to its page.
 const firstClub = (fw.clubs || []).find((c) => c.slug);
 const clubPath = firstClub ? `/freewheelerz/${firstClub.slug}` : "/freewheelerz";
+
+// Which club the parent is booking. The booking link carries the club (?club=<Club ID from the Sheet>).
+// Old links with no club still work while there is only one club open for booking.
+//   "ok"      -> `club` is the one to show
+//   "choose"  -> several clubs and none picked: let the parent choose
+//   "unknown" -> the link names a club the Sheet doesn't have: let the parent choose
+export function pickClub(clubs, wantedId) {
+  const list = Array.isArray(clubs) ? clubs : [];
+  const wanted = String(wantedId || "").trim().toLowerCase();
+  if (wanted) {
+    const found = list.find((c) => String(c.clubId).trim().toLowerCase() === wanted);
+    return found ? { status: "ok", club: found } : { status: "unknown", club: null };
+  }
+  const bookable = list.filter((c) => c.sessions && c.sessions.some((s) => !s.closed));
+  if (bookable.length === 1) return { status: "ok", club: bookable[0] };
+  if (list.length === 1) return { status: "ok", club: list[0] };
+  return { status: "choose", club: null };
+}
+
+// Clubs worth offering in the chooser: those with at least one session open for booking.
+export function bookableClubs(clubs) {
+  return (Array.isArray(clubs) ? clubs : []).filter((c) => c.sessions && c.sessions.some((s) => !s.closed));
+}
 const OLDER = ["Year 1", "Year 2"];
 // The booking system still lists this year group, but after-school clubs are for pupils only.
 const NOT_AT_SCHOOL = "Not at school yet";
@@ -280,6 +303,7 @@ function FreewheelerzBook() {
   const params = new URLSearchParams(search);
   const cancelled = params.get("cancelled");
   const cameBack = params.get("back") === "1";
+  const clubParam = params.get("club") || "";
   // Shown only after the page has loaded, so it matches the pre-rendered page.
   const [showCancelled, setShowCancelled] = useState(false);
 
@@ -296,11 +320,16 @@ function FreewheelerzBook() {
   // Part-filled forms are kept on the parent's device (see bookingDraft.js).
   const [restoredDraft, setRestoredDraft] = useState(false);
   const [draftReady, setDraftReady] = useState(false);
+  // The club a saved draft was for. Stripe's "Back" link returns without ?club=, so we go back to this one.
+  const [draftClubId, setDraftClubId] = useState("");
 
   useEffect(() => {
     if (PRERENDERING) return;
     const d = loadDraft();
-    if (d) {
+    // A draft belongs to one club (session ids like S1 mean different things at different clubs).
+    const sameClub = d && (!clubParam || !d.clubId || String(d.clubId).toLowerCase() === clubParam.toLowerCase());
+    if (d && d.clubId) setDraftClubId(String(d.clubId));
+    if (sameClub) {
       if (d.parent) setParent({ name: "", email: "", mobile: "", ...d.parent });
       if (d.emergency) setEmergency({ name: "", phone: "", ...d.emergency });
       if (Array.isArray(d.children) && d.children.length) {
@@ -310,14 +339,19 @@ function FreewheelerzBook() {
       setRestoredDraft(true);
     }
     setDraftReady(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const wantedId = clubParam || (cancelled ? draftClubId : "");
+  const picked = data && draftReady ? pickClub(data.clubs, wantedId) : { status: "wait", club: null };
+  const club = picked.club;
 
   useEffect(() => {
     if (!draftReady) return;
     const typed = Object.values(parent).some(Boolean) || Object.values(emergency).some(Boolean) ||
       children.some((c) => c.firstName || c.surname || c.dob || c.yearGroup || c.school || c.needs);
-    if (typed) saveDraft({ parent, emergency, children, agree });
-  }, [draftReady, parent, emergency, children, agree]);
+    if (typed) saveDraft({ clubId: club ? club.clubId : draftClubId, parent, emergency, children, agree });
+  }, [draftReady, parent, emergency, children, agree, club, draftClubId]);
 
   function startAgain() {
     clearDraft();
@@ -341,7 +375,6 @@ function FreewheelerzBook() {
       .catch(() => setLoadError(true));
   }, [cancelled]);
 
-  const club = data && data.clubs[0];
 
   // Coming back from the terms or privacy page: jump to the tick box they were on.
   useEffect(() => {
@@ -423,6 +456,30 @@ function FreewheelerzBook() {
         )}
 
         {!notOpen && !data && <p>Loading sessions and places…</p>}
+
+        {data && draftReady && !club && (
+          <section className="fw-form__box fw-form__choose">
+            {picked.status === "unknown" && (
+              <p className="fw-alert">We couldn't find that club. Please choose from the list below.</p>
+            )}
+            <h2 className="fw-form__title">Which club would you like to book?</h2>
+            {bookableClubs(data.clubs).length ? (
+              <ul className="fw-form__clubs">
+                {bookableClubs(data.clubs).map((c) => (
+                  <li key={c.clubId}>
+                    {/* A normal link (not in-app) so the page starts fresh for that club. */}
+                    <a className="fw-form__club-link" href={`/freewheelerz/book/?club=${encodeURIComponent(c.clubId)}`}>
+                      <strong>{c.venue || c.clubName}</strong>
+                      <span>{c.day}s{c.address ? `, ${c.address}` : ""}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>No clubs are open for booking right now. Email <a href={`mailto:${email}`}>{email}</a> and we'll let you know when places open.</p>
+            )}
+          </section>
+        )}
 
         {club && restoredDraft && (
           <p className="fw-alert">
