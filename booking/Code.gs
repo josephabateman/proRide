@@ -737,3 +737,121 @@ function ageOn_(dob, isoDate) {
   if (on.getUTCMonth() < d.getUTCMonth() || (on.getUTCMonth() === d.getUTCMonth() && on.getUTCDate() < d.getUTCDate())) age--;
   return age;
 }
+
+// ---------------------------------------------------------------------------
+// Dashboard tab
+// ---------------------------------------------------------------------------
+
+/**
+ * Run once from the editor (Run > buildDashboard) to create or rebuild the "Dashboard" tab.
+ * Everything on it is a formula, so it keeps itself up to date as bookings come in.
+ * Safe to run again: it only ever rewrites the Dashboard tab.
+ */
+function buildDashboard() {
+  var ss = SpreadsheetApp.getActive();
+  var col = function (tab, header) {
+    var sh = ss.getSheetByName(tab);
+    var headers = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+    var i = headers.indexOf(header);
+    if (i < 0) throw new Error("Dashboard: can't find column '" + header + "' in the " + tab + " tab");
+    var letter = "", n = i + 1;
+    while (n > 0) { var m = (n - 1) % 26; letter = String.fromCharCode(65 + m) + letter; n = Math.floor((n - 1) / 26); }
+    return "'" + tab + "'!" + letter + "2:" + letter;
+  };
+  var B = function (h) { return col(TAB.bookings, h); };
+  var K = function (h) { return col(TAB.children, h); };
+  var C = function (h) { return col(TAB.clubs, h); };
+
+  var sh = ss.getSheetByName("Dashboard") || ss.insertSheet("Dashboard", 0);
+  sh.clear();
+  sh.clearConditionalFormatRules();
+  sh.getProtections(SpreadsheetApp.ProtectionType.SHEET).forEach(function (p) { p.remove(); });
+  ss.setActiveSheet(sh);
+  ss.moveActiveSheet(1);
+  sh.setTabColor("#2e7d32");
+
+  sh.getRange("A1").setValue("Freewheelerz dashboard").setFontSize(16).setFontWeight("bold");
+  sh.getRange("A2").setValue("This tab updates itself from the Bookings, Children and Clubs tabs. Please don't type in it.")
+    .setFontColor("#5f6368");
+
+  var live = B("Mode") + ',"live"';
+  var paidLike = function (sumCol) {
+    return ["PAID", "PART REFUNDED", "REFUNDED"].map(function (s) {
+      return "SUMIFS(" + sumCol + "," + live + "," + B("Status") + ',"' + s + '")';
+    }).join("+");
+  };
+  var summary = [
+    ["Bookings and money (real payments)", ""],
+    ["Paid bookings", "=COUNTIFS(" + live + "," + B("Status") + ',"PAID")+COUNTIFS(' + live + "," + B("Status") + ',"PART REFUNDED")'],
+    ["Children booked", "=COUNTIFS(" + K("Status") + ',"PAID")'],
+    ["Places held while a parent is paying", "=COUNTIFS(" + K("Status") + ',"HELD")'],
+    ["Money taken", "=" + paidLike(B("Total (£)"))],
+    ["Refunded", "=SUMIFS(" + B("Refunded (£)") + "," + live + ")"],
+    ["Money kept, before Stripe fees", "=B8-B9"]
+  ];
+  sh.getRange(4, 1, summary.length, 2).setValues(summary);
+  sh.getRange("A4").setFontWeight("bold").setFontSize(12);
+  sh.getRange("B8:B10").setNumberFormat("£#,##0.00");
+  sh.getRange("A10:B10").setFontWeight("bold");
+  sh.getRange("A11").setValue("Stripe takes its fee (about 1.5% + 20p a payment) before paying into your bank. The Stripe app shows exact amounts.")
+    .setFontColor("#5f6368");
+
+  // Places per session, then every child booked (paid), sorted by club, session and name.
+  var f =
+    "=ARRAYFORMULA(LET(" +
+    "ok," + C("Club ID") + '<>"",' +
+    "cid,FILTER(" + C("Club ID") + ",ok)," +
+    "sid,FILTER(" + C("Session ID") + ",ok)," +
+    "pl,FILTER(" + C("Places") + ",ok)," +
+    "booked,MAP(cid,sid,LAMBDA(c,s,COUNTIFS(" + K("Club ID") + ",c," + K("Session ID") + ",s," + K("Status") + ',"PAID"))),' +
+    "places,IFERROR(HSTACK(FILTER(" + C("Club name") + ",ok),FILTER(" + C("Session name") + ",ok),FILTER(" + C("Time") + ",ok)," +
+    "FILTER(" + C("Year groups") + ",ok),booked,pl,pl-booked,FILTER(" + C("Open for booking (yes/no)") + ',ok)),"No clubs yet"),' +
+    "kok," + K("Status") + '="PAID",' +
+    "kc,FILTER(" + K("Club ID") + ",kok)," +
+    "ks,FILTER(" + K("Session ID") + ",kok)," +
+    "kref,FILTER(" + K("Booking ID") + ",kok)," +
+    "kids,IFERROR(SORT(HSTACK(" +
+    "MAP(kc,LAMBDA(c,IFERROR(INDEX(FILTER(" + C("Club name") + "," + C("Club ID") + "=c),1),c)))," +
+    "MAP(kc,ks,LAMBDA(c,s,IFERROR(INDEX(FILTER(" + C("Session name") + '&", "&' + C("Time") + "," + C("Club ID") + "=c," + C("Session ID") + "=s),1),s)))," +
+    "FILTER(" + K("First name") + '&" "&' + K("Surname") + ",kok)," +
+    "FILTER(" + K("Year group") + ",kok)," +
+    "FILTER(" + K("Medical / additional needs") + ",kok)," +
+    "FILTER(" + K("Photo permission") + ",kok)," +
+    "MAP(kref,LAMBDA(r,IFERROR(INDEX(FILTER(" + B("Parent name") + "," + B("Booking ID") + '=r),1),""))),' +
+    "MAP(kref,LAMBDA(r,IFERROR(INDEX(FILTER(" + B("Parent mobile") + "," + B("Booking ID") + '=r),1),""))),' +
+    "MAP(kref,LAMBDA(r,IFERROR(INDEX(FILTER(" + B("Emergency contact") + '&", "&' + B("Emergency phone") + "," + B("Booking ID") + '=r),1),""))),' +
+    'kref),1,TRUE,2,TRUE,3,TRUE),"No children booked yet"),' +
+    "IFNA(VSTACK(" +
+    '"Places per session",' +
+    '{"Club","Session","Time","Year groups","Booked","Places","Left","Booking open"},' +
+    "places," +
+    '"",' +
+    '"Children booked",' +
+    '{"Club","Session","Child","Year group","Medical / needs","Photos OK","Parent","Mobile","Emergency contact","Booking ref"},' +
+    'kids),"")))';
+  sh.getRange("A13").setFormula(f);
+
+  var area = sh.getRange("A13:J1000");
+  var rules = [
+    SpreadsheetApp.newConditionalFormatRule()
+      .whenFormulaSatisfied('=OR($A13="Places per session",$A13="Children booked")')
+      .setBold(true).setFontColor("#1b5e20").setBackground("#e6f4ea").setRanges([area]).build(),
+    SpreadsheetApp.newConditionalFormatRule()
+      .whenFormulaSatisfied('=$A13="Club"')
+      .setBold(true).setBackground("#f1f3f4").setRanges([area]).build(),
+    SpreadsheetApp.newConditionalFormatRule()
+      .whenFormulaSatisfied("=AND(ISNUMBER($G13),$G13<=0)")
+      .setBold(true).setFontColor("#c5221f").setRanges([sh.getRange("G13:G1000")]).build()
+  ];
+  sh.setConditionalFormatRules(rules);
+
+  [150, 210, 140, 150, 220, 90, 150, 120, 220, 110].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+  sh.setColumnWidth(1, 230);
+  sh.getRange("A13:J1000").setVerticalAlignment("top").setWrap(true);
+  sh.setHiddenGridlines(true);
+
+  var p = sh.protect().setDescription("Dashboard: formulas only");
+  p.setWarningOnly(true);
+  SpreadsheetApp.flush();
+  return "Dashboard built";
+}
