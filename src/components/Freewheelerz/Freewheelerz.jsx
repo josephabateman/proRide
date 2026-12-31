@@ -9,12 +9,13 @@ import { useFreewheelerzBody, FwFooter, FwTopBar, BrushStroke } from "./FwLayout
 import { inline } from "./richText";
 
 const fw = content.freewheelerz;
+const INTEREST_PATH = "/freewheelerz/interest";
 // Parents' questions go to the Freewheelerz address set in /admin, not the schools inbox.
 const email = fw.parentsEmail || content.contact.email;
 
 // One setting in /admin switches the main button:
-//   "interest" -> "Register your interest", linking to the Google Form
-//                 (or to an email, until the form link is filled in)
+//   "interest" -> "Register your interest", linking to the interest form on this site
+//                 (or to another form, if its link is filled in in /admin)
 //   "book"     -> "Book now", linking to the booking form
 function bookingOpen() {
   return String(fw.buttonMode).trim().toLowerCase() === "book";
@@ -24,11 +25,11 @@ function mainButton() {
   if (bookingOpen()) {
     return { label: fw.bookButton, href: fw.bookingLink, external: false };
   }
-  const href =
-    fw.interestFormLink ||
-    `mailto:${email}?subject=${encodeURIComponent("Freewheelerz: register my interest")}` +
-    `&body=${encodeURIComponent(fw.interestEmailBody || "")}`;
-  return { label: fw.interestButton, href, external: Boolean(fw.interestFormLink) };
+  return {
+    label: fw.interestButton,
+    href: fw.interestFormLink || INTEREST_PATH,
+    external: Boolean(fw.interestFormLink),
+  };
 }
 
 function InfoRow({ icon, tone, label, children }) {
@@ -114,12 +115,7 @@ const communityClubs = clubs.filter(isCommunity);
 
 function communityInterestLink() {
   if (fw.communityFormLink) return { href: fw.communityFormLink, external: true };
-  return {
-    href:
-      `mailto:${email}?subject=${encodeURIComponent("Freewheelerz: community clubs")}` +
-      `&body=${encodeURIComponent(fw.communityEmailBody || "")}`,
-    external: false,
-  };
+  return { href: INTEREST_PATH, external: false };
 }
 
 function Hero({ tagline }) {

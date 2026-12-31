@@ -27,6 +27,7 @@ const EXTRA_ROUTES = [
   ...fwClubs.map((c) => `/freewheelerz/${String(c.slug).toLowerCase()}`),
   "/freewheelerz/book",
   "/freewheelerz/booked",
+  "/freewheelerz/interest",
 ];
 
 // Pages that are deliberately kept out of search results (noindex) but still

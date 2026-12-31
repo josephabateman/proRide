@@ -677,3 +677,7 @@
 @media (prefers-reduced-motion: reduce) {
   .fw-modal, .fw-modal__box { animation: none; }
 }
+
+/* Register-your-interest form: the thank-you shown once it has been sent. */
+.fw-thanks { text-align: center; padding: 14px 0 6px; }
+.fw-thanks p { font-size: 1.1rem; line-height: 1.55; max-width: 520px; margin: 0 auto 10px; }

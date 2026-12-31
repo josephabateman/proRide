@@ -16,6 +16,7 @@ import FreewheelerzPrivacy from "./Freewheelerz/FreewheelerzPrivacy";
 import FreewheelerzTerms from "./Freewheelerz/FreewheelerzTerms";
 import FreewheelerzBook from "./Freewheelerz/FreewheelerzBook";
 import FreewheelerzBooked from "./Freewheelerz/FreewheelerzBooked";
+import FreewheelerzInterest from "./Freewheelerz/FreewheelerzInterest";
 import NotFound from "./NotFound";
 import NavBar from "./NavBar";
 import XLogo from "./XLogo";
@@ -184,6 +185,7 @@ function App() {
           <Route exact path="/freewheelerz/privacy" component={FreewheelerzPrivacy} />
           <Route exact path="/freewheelerz/book" component={FreewheelerzBook} />
           <Route exact path="/freewheelerz/booked" component={FreewheelerzBooked} />
+          <Route exact path="/freewheelerz/interest" component={FreewheelerzInterest} />
           {String(content.freewheelerz.termsLive).trim().toLowerCase() === "yes" && (
             <Route exact path="/freewheelerz/terms" component={FreewheelerzTerms} />
           )}
