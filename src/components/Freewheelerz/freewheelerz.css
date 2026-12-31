@@ -290,19 +290,19 @@
 @media (min-width: 900px) {
   .fw-page { background-size: 100% 1100px; }
   .fw-hero {
-    grid-template-columns: 1.05fr 1fr;
+    grid-template-columns: 1fr 1.15fr;
     grid-template-areas:
       "text photo"
       "intro photo";
     align-items: start;
-    column-gap: 40px;
+    column-gap: 34px;
     padding-top: 46px;
   }
   .fw-hero__text { grid-area: text; }
   .fw-hero__photo { grid-area: photo; }
   .fw-intro { grid-area: intro; font-size: 1.18rem; }
-  .fw-hero__photo img { aspect-ratio: 1 / 1; object-position: 78% 50%; }
-  .fw-strapline { font-size: 2.75rem; padding: 26px 30px 26px 28px; margin-left: 0; border-radius: 22px; }
+  .fw-hero__photo img { aspect-ratio: 725 / 600; object-position: 66.7% 50%; }
+  .fw-strapline { font-size: 2.5rem; padding: 26px 24px 26px 28px; margin-left: 0; border-radius: 22px; }
   .fw-tagline { font-size: 1.45rem; }
 
   .fw-main { padding-top: 30px; }
