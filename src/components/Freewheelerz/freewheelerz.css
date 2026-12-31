@@ -43,7 +43,7 @@
 }
 
 .fw-title { margin: 0; line-height: 0; }
-.fw-title img { width: 100%; max-width: 560px; height: auto; display: block; }
+.fw-title img { width: 100%; max-width: 580px; height: auto; display: block; }
 
 .fw-title__brush {
   display: block;
@@ -254,7 +254,7 @@
 /* ---------- Privacy notice and other text pages ---------- */
 .fw-page--doc { background-size: 100% 420px; }
 .fw-doc-head { text-align: center; padding: 28px 18px 6px; }
-.fw-doc-head__logo img { width: 100%; max-width: 300px; height: auto; }
+.fw-doc-head__logo img { width: 100%; max-width: 310px; height: auto; }
 .fw-doc {
   max-width: 760px;
   margin: 14px auto 0;

@@ -14,7 +14,7 @@ function FreewheelerzPanel({ heading, text }) {
         <img src={fwPhoto} alt="" width="531" height="670" loading="lazy" />
       </Link>
       <div className="fw-promo__body">
-        <img className="fw-promo__logo" src={fwLogo} alt="Freewheelerz" width="900" height="153" loading="lazy" />
+        <img className="fw-promo__logo" src={fwLogo} alt="Freewheelerz" width="932" height="168" loading="lazy" />
         <h2 className="fw-promo__heading">{heading}</h2>
         <p className="fw-promo__text">{text}</p>
         <Link to="/freewheelerz" className="button fw-promo__button">

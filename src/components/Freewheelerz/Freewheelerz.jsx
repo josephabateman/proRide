@@ -127,7 +127,7 @@ function Hero({ tagline }) {
     <header className="fw-hero">
       <div className="fw-hero__text">
         <h1 className="fw-title">
-          <img src={logo} alt="Freewheelerz" width="900" height="153" />
+          <img src={logo} alt="Freewheelerz" width="932" height="168" />
         </h1>
         <BrushStroke className="fw-title__brush" />
         <p className="fw-tagline">{tagline}</p>

@@ -398,7 +398,7 @@ function FreewheelerzBook() {
       <FwTopBar />
       <header className="fw-doc-head">
         <Link to="/freewheelerz" className="fw-doc-head__logo">
-          <img src={logo} alt="Freewheelerz" width="900" height="153" />
+          <img src={logo} alt="Freewheelerz" width="932" height="168" />
         </Link>
         <BrushStroke className="fw-title__brush fw-title__brush--small" />
       </header>
