@@ -513,6 +513,11 @@ function FreewheelerzBook() {
                 <li>Number of sessions in block: {club.sessions[0].sessions}</li>
               </ul>
               <p className="fw-field__hint">Payment is for the whole block.</p>
+              <p className="fw-alert">
+                <strong>Please stay for your child's first session</strong>, so we can make sure they settle.
+                If they may need extra support, please stay for every session: the coach is looking after the
+                whole group and can't give one-to-one care.
+              </p>
               <div className={errors["fw-agree-box"] ? "fw-check--error" : undefined}>
               {errors["fw-agree-box"] && (
                 <p className="fw-field__error" id="fw-agree-error">{errors["fw-agree-box"]}</p>

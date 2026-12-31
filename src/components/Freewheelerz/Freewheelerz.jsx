@@ -6,7 +6,7 @@ import logo from "../../static/images/freewheelerz/freewheelerz-logo.webp";
 // To change the main photo, replace this file (keep the same name) or point this import at a new one.
 import photo from "../../static/images/freewheelerz/hall-group.webp";
 import { useFreewheelerzBody, FwFooter, FwTopBar, BrushStroke } from "./FwLayout";
-import { inline } from "./richText";
+import { richText } from "./richText";
 
 const fw = content.freewheelerz;
 const INTEREST_PATH = "/freewheelerz/interest";
@@ -189,7 +189,7 @@ function QuestionsSection() {
         {answered.map((item) => (
           <details key={item.q}>
             <summary>{item.q}</summary>
-            <p>{inline(item.a)}</p>
+            {richText(item.a)}
           </details>
         ))}
       </div>
