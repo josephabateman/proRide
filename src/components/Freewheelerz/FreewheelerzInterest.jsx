@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { Link } from "react-router-dom";
+import React, { useEffect, useRef, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import emailjs from "@emailjs/browser";
 import Seo from "../Seo";
 import content from "../../data/siteContent.json";
@@ -40,6 +40,7 @@ export function buildParams(form) {
       `Town or postcode: ${v("area")}`,
       `Child's age (or ages): ${v("ages")}`,
       `School or nursery: ${v("school")}`,
+      `How they heard about Freewheelerz: ${v("heard")}`,
       "",
       "Message:",
       v("message"),
@@ -53,6 +54,17 @@ function FreewheelerzInterest() {
   useFreewheelerzBody();
   // "idle" | "sending" | "sent" | "error"
   const [status, setStatus] = useState("idle");
+
+  // From a "Coming soon" club's button (?club=...): fill in that school's name.
+  // Only names from our own list are used. Done after the page loads, so it
+  // matches the pre-rendered page.
+  const { search } = useLocation();
+  const schoolBox = useRef(null);
+  useEffect(() => {
+    const name = new URLSearchParams(search).get("club");
+    const club = name && (fw.clubs || []).find((c) => c.name === name);
+    if (club && schoolBox.current && !schoolBox.current.value) schoolBox.current.value = club.venue || club.name;
+  }, [search]);
 
   function done() {
     setStatus("sent");
@@ -138,8 +150,21 @@ function FreewheelerzInterest() {
                   </div>
                   <div className="fw-field">
                     <label className="fw-field__label" htmlFor="i-school">School or nursery (optional)</label>
-                    <input id="i-school" name="school" maxLength={120} />
+                    <input id="i-school" name="school" maxLength={120} ref={schoolBox} />
                   </div>
+                </div>
+                <div className="fw-field">
+                  <label className="fw-field__label" htmlFor="i-heard">How did you hear about Freewheelerz? (optional)</label>
+                  <select id="i-heard" name="heard" defaultValue="">
+                    <option value="">Choose…</option>
+                    <option>My child's school or nursery</option>
+                    <option>A Pro Ride day at school</option>
+                    <option>A flyer</option>
+                    <option>A friend or family member</option>
+                    <option>Facebook or other social media</option>
+                    <option>Searching online</option>
+                    <option>Something else</option>
+                  </select>
                 </div>
                 <div className="fw-field">
                   <label className="fw-field__label" htmlFor="i-message">Any questions? (optional)</label>

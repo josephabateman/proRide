@@ -106,8 +106,10 @@ function Club({ club, button }) {
   );
 }
 
-// Clubs only get a page once they have a web address name (slug) in /admin.
-const clubs = (fw.clubs || []).filter((c) => c.slug);
+// Club status in /admin: "soon" shows a "Coming soon" card with no page or booking.
+const isSoon = (c) => String(c.status || "").trim().toLowerCase() === "soon";
+// Other clubs only show once they have a web address name (slug), which gives them their page.
+const clubs = (fw.clubs || []).filter((c) => c.slug || isSoon(c));
 // Club type in /admin: "community" (open to all families) or anything else = an after-school club.
 const isCommunity = (c) => String(c.type || "").trim().toLowerCase() === "community";
 const schoolClubs = clubs.filter((c) => !isCommunity(c));
@@ -198,15 +200,22 @@ function QuestionsSection() {
 }
 
 function ClubCard({ club }) {
+  const soon = isSoon(club);
+  const open = bookingOpen() && !soon;
   return (
     <li className="fw-clubcard">
       <div className="fw-clubcard__head">
         <h3 className="fw-clubcard__name">{club.venue || club.name}</h3>
-        <span className={`fw-clubcard__badge${bookingOpen() ? " fw-clubcard__badge--open" : ""}`}>
-          {bookingOpen() ? "Booking open" : "Booking opens soon"}
+        <span className={`fw-clubcard__badge${open ? " fw-clubcard__badge--open" : ""}`}>
+          {soon ? "Coming soon" : open ? "Booking open" : "Booking opens soon"}
         </span>
       </div>
       <ul className="fw-clubcard__facts">
+        {club.area && (
+          <li>
+            <i className="fas fa-location-dot" aria-hidden="true"></i> <strong>{club.area}</strong>
+          </li>
+        )}
         {club.day && (
           <li>
             <i className="fas fa-calendar-day" aria-hidden="true"></i> {club.day}
@@ -223,9 +232,18 @@ function ClubCard({ club }) {
           </li>
         )}
       </ul>
-      <Link to={`/freewheelerz/${club.slug}`} className="fw-button fw-clubcard__button">
-        {fw.clubButton || "Find out more"} <i className="fas fa-arrow-right" aria-hidden="true"></i>
-      </Link>
+      {soon ? (
+        <Link
+          to={`${INTEREST_PATH}?club=${encodeURIComponent(club.name)}`}
+          className="fw-button fw-clubcard__button fw-clubcard__button--soon"
+        >
+          {fw.comingSoonButton || "Tell me when booking opens"}
+        </Link>
+      ) : (
+        <Link to={`/freewheelerz/${club.slug}`} className="fw-button fw-clubcard__button">
+          {fw.clubButton || "Find out more"} <i className="fas fa-arrow-right" aria-hidden="true"></i>
+        </Link>
+      )}
     </li>
   );
 }
@@ -257,7 +275,7 @@ function Freewheelerz() {
             <>
               <ul className="fw-clubcards">
                 {schoolClubs.map((c) => (
-                  <ClubCard key={c.slug} club={c} />
+                  <ClubCard key={c.slug || c.name} club={c} />
                 ))}
               </ul>
               {fw.clubsNote && <p className="fw-clubs__note">{fw.clubsNote}</p>}
@@ -269,7 +287,7 @@ function Freewheelerz() {
               <h3 className="fw-subheading">{fw.communityHeading}</h3>
               <ul className="fw-clubcards">
                 {communityClubs.map((c) => (
-                  <ClubCard key={c.slug} club={c} />
+                  <ClubCard key={c.slug || c.name} club={c} />
                 ))}
               </ul>
               {fw.communityNote && <p className="fw-clubs__note">{fw.communityNote}</p>}
@@ -331,7 +349,7 @@ function Freewheelerz() {
 // proridecoaching.co.uk/freewheelerz/<club>: one club's dates, times, prices and booking.
 export function FreewheelerzClub() {
   const { club: slug } = useParams();
-  const club = clubs.find((c) => String(c.slug).toLowerCase() === String(slug).toLowerCase());
+  const club = clubs.find((c) => !isSoon(c) && String(c.slug).toLowerCase() === String(slug).toLowerCase());
   useFreewheelerzBody();
   // An unknown or old club address goes to the main Freewheelerz page.
   if (!club) return <Redirect to="/freewheelerz" />;
