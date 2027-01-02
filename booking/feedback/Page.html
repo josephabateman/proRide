@@ -59,8 +59,8 @@
     var who = D.kids.length ? names() : "your child";
     var h = "<h1>" + (D.last ? "How was Freewheelerz this term?" : "How did Freewheelerz go today?") + "</h1><p class=\"muted\">" + esc(D.club) + (D.last ? "" : ", " + esc(D.date)) + "</p>";
     h += "<fieldset><legend>" + esc(D.last ? "How would you rate the club?" : "How did " + who + " find it?") + "</legend>" + radios("answer", D.answers) + "</fieldset>";
-    if (D.last) h += "<fieldset><legend>Can we book " + esc(who) + " onto the next block?</legend><p>Each block builds on the last. Children keep learning new skills, grow in confidence, and enjoy being active and making friends.</p>" +
-      (D.next ? "<p><b>The next block starts on " + esc(D.next.starts) + ".</b></p>" : "") + radios("again", D.again) + "</fieldset>";
+    if (D.askNext) h += "<fieldset><legend>Can we book " + esc(who) + " onto the next block?</legend><p>Each block builds on the last. Children keep learning new skills, grow in confidence, and enjoy being active and making friends.</p>" +
+      (D.next ? "<p><b>The next block starts on " + esc(D.next.starts) + (D.next.place ? " at " + esc(D.next.place) : "") + ".</b></p>" : D.moving ? "<p>We're finding a new place to run it.</p>" : "") + radios("again", D.again) + "</fieldset>";
     h += "<fieldset><legend>Anything to add?</legend>" + area("comment", D.last ? "What did you like, and what could be better?" : "Anything we should know or change?") +
       '<label class="pick"><input type="checkbox" id="contact"> Please get in touch with me</label>' +
       (D.last ? '<label class="pick"><input type="checkbox" id="quote"> You can use my comment in publicity, without my name or my child\'s</label>'
@@ -87,7 +87,7 @@
       var next = r && r.next, yes = /^Yes/.test(p.again || "");
       root.innerHTML = '<div class="ok"><h1>Thank you</h1><p>' + (D.kind === "coach" ? "Your report has been sent." : "Your feedback has been sent. It really helps.") + "</p></div>" +
         (next ? "<fieldset><legend>" + (yes ? "One last step" : "Whenever you're ready") + "</legend>" + (yes ? "<p><b>" + esc(names()) + (D.kids.length > 1 ? " aren't" : " isn't") + " booked in yet.</b> Tap below to book and pay.</p>" : "") +
-          "<p>The next block starts on " + esc(next.starts) + ". Places go to whoever books first.</p>" +
+          "<p>The next block starts on " + esc(next.starts) + (next.place ? " at " + esc(next.place) : "") + ". Places go to whoever books first.</p>" +
           '<a class="go" href="' + esc(next.url) + '">Book the next block</a></fieldset>'
           : yes ? '<p>We\'ll email you as soon as booking opens for the next block.</p>' : "");
       window.scrollTo(0, 0);

@@ -243,6 +243,35 @@ async function test(name, fn) {
     p.click(p.d.querySelector('[data-what="endsOnly"]')); await p.until(() => /After the first and last session only/.test(p.text()), "how often");
   });
 
+  await test("next block: the first screen has the email to the school, takes the answer, and opens the form", async () => {
+    const t = boot(); seed(t); const d = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10); t.sheets.Clubs.rows.slice(1).forEach((r) => { r[5] = [d(-7), d(0), d(7)].join(", "); });
+    t.api("api_saveDetails", "cot-2027-1", { contactName: "Mrs Head", contactEmail: "head@example.com", contactPhone: "01274 000000" });
+    const p = await open(t); assert.ok(/Cottingley: ask about the next block/.test(p.text()) && /Hi Mrs Head,/.test(p.text()) && /www\.proridecoaching\.co\.uk/.test(p.text())); assert.ok(/^mailto:head@example.com\?subject=Freewheelerz/.test(p.d.querySelector(".todo a.btn").getAttribute("href")));
+    p.click(p.d.querySelector('[data-answer="Asked"]')); await p.until(() => /waiting to hear/.test(p.text()), "waiting"); p.click(p.d.querySelector('[data-answer="Yes"]')); await p.until(() => p.d.querySelector('[data-act="nextsetup"]'), "set up");
+    p.click(p.d.querySelector('[data-act="nextsetup"]')); await p.until(() => p.d.getElementById("f-clubName"), "the form"); assert.strictEqual(p.d.getElementById("f-clubName").value, "Cottingley"); assert.strictEqual(p.d.getElementById("f-dates").value, "");
+  });
+  const soon = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+  const withMail = (t) => { t.sheets.Settings.rows.push(["Parents' email (replies go here)", "club@example.com"]); t.sheets.Clubs.rows.slice(1).forEach((r) => { r[5] = [soon(2), soon(9), soon(16)].join(", "); }); return t; };
+  await test("cancelling a session, then telling the parents in the words of the booking terms", async () => {
+    const t = withMail(boot()); seed(t); withMail(t); const p = await open(t); p.tab("clubs"); await p.until(() => p.d.querySelector('[data-act="dates"]'), "schools"); p.click(p.d.querySelector('[data-act="dates"]')); await p.until(() => p.d.getElementById("f-from"), "dates");
+    p.click(p.d.querySelector('[data-act="canceldate"]')); assert.ok(/Choose which session first/.test(p.text())); p.type(p.d.getElementById("f-from"), soon(9)); p.click(p.d.querySelector('[data-act="canceldate"]')); await p.until(() => p.d.getElementById("f-message"), "the message");
+    assert.ok(!t.sheets.Clubs.rows[1][5].includes(soon(9))); assert.strictEqual(t.state.sent.length, 0, "nobody is told until he presses send"); assert.ok(/extra session at the end of the block, or a refund for that session \(£8, or £7/.test(p.d.getElementById("f-message").value));
+    p.click(p.d.querySelector('[data-act="testmessage"]')); await p.until(() => /Parents haven't had it yet/.test(p.text()), "the test"); assert.strictEqual(t.state.sent.length, 1);
+    p.click(p.d.querySelector('[data-act="sendmessage"]')); await p.until(() => /Sent: 4 emails/.test(p.text()), "sent"); assert.strictEqual(t.state.sent.length, 5);
+  });
+  await test("moving a child from their booking, then telling the parent", async () => {
+    const t = boot(); seed(t); withMail(t); t.sheets.Clubs.rows[2][11] = 15; const p = await open(t); p.tab("bookings"); await p.until(() => p.d.querySelector('[data-act="movechild"][data-id="FW-A"]'), "bookings");
+    p.click(p.d.querySelector('[data-act="movechild"][data-id="FW-A"]')); await p.until(() => p.d.getElementById("f-message"), "the message"); assert.ok(/Ella Smith is now in Session 2/.test(p.text())); p.click(p.d.querySelector('[data-act="sendmessage"]')); await p.until(() => /Sent: 1 email\./.test(p.text()), "sent"); assert.deepStrictEqual(t.state.sent.map((m) => m.to), ["alice@example.com"]);
+  });
+  await test("possible hosts: add one, mark it agreed, and its details fill in the new school form", async () => {
+    const t = boot(); seed(t); withMail(t); const p = await open(t); p.tab("clubs"); await p.until(() => p.d.querySelector('[data-act="showhosts"]'), "schools"); p.click(p.d.querySelector('[data-act="showhosts"]')); p.click(p.d.querySelector('[data-act="addhost"]'));
+    p.type(p.d.getElementById("f-school"), "Westgate Primary"); p.type(p.d.getElementById("f-town"), "Otley"); p.type(p.d.getElementById("f-contactName"), "Mrs Example"); p.type(p.d.getElementById("f-stage"), "Agreed"); p.click(p.d.querySelector('[data-act="savehost"]')); await p.until(() => p.d.querySelector('[data-act="hosttoclub"]'), "the list");
+    p.click(p.d.querySelector('[data-act="hosttoclub"]')); assert.strictEqual(p.d.getElementById("f-clubName").value, "Westgate Primary"); assert.strictEqual(p.d.getElementById("d-contactName").value, "Mrs Example");
+  });
+  await test("correcting times and prices", async () => {
+    const t = boot(); seed(t); withMail(t); const p = await open(t); p.tab("clubs"); await p.until(() => p.d.querySelector('[data-act="editclub"]'), "schools"); p.click(p.d.querySelector('[data-act="editclub"]')); await p.until(() => p.d.getElementById("f-price"), "the form");
+    assert.ok(!p.d.querySelector('[data-act="rmsession"]')); p.type(p.d.querySelector('[data-k="time"]'), "3.20–4pm"); p.type(p.d.querySelectorAll('[data-k="places"]')[1], "12"); p.click(p.d.querySelector('[data-act="saveedit"]')); await p.until(() => /Saved\./.test(p.text()), "saved"); assert.strictEqual(t.sheets.Clubs.rows[1][8], "3.20–4pm"); assert.strictEqual(t.sheets.Clubs.rows[2][11], 12);
+  });
   await test("tapping quickly between tabs shows the last one, with no error", async () => {
     const t = boot(); seed(t); const p = await open(t);
     for (const n of ["clubs", "feedback", "registers", "overview", "bookings"]) p.tab(n);

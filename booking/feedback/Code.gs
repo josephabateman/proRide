@@ -4,7 +4,9 @@
  * It sends, by itself:
  *   - a reminder to parents two days before each session,
  *   - after each session, a link to the coach's report (who came, how it went, any accident),
- *   - after each session, a link to one quick question for parents (a fuller form after the last one).
+ *   - after each session, a link to one quick question for parents (a fuller form after the last one),
+ *   - to parents who say yes to the next block: one email if they haven't booked two days later,
+ *   - to Phil: a prompt to ask the school about its next block, three weeks before the last session.
  *
  * It is a SEPARATE Apps Script project from the booking system and the admin app, so nothing here
  * can affect bookings or payments. It only reads the Clubs, Bookings and Children tabs, and only
@@ -40,6 +42,9 @@ var S_REPLY = "Parents' email (replies go here)";
 
 var REPORT_DAYS = 7;      // the coach's link works on the day and for a week after
 var PARENT_DAYS = 21;     // a parent's link works for three weeks after that session
+var ASK_DAYS = 21;        // Phil is prompted to ask the school about the next block this long before the last session
+var CHASE_DAYS = 7;       // and prompted again if the school hasn't replied a week after he asked
+var FOLLOW_DAYS = 2;      // a parent who said "Yes please" but hasn't booked gets one email after this
 var REMIND_DAYS = 2;      // the reminder goes two days before (the day before if that was missed)
 var FIRST_HOUR = 9, LAST_HOUR = 20; // emails only go between 9am and 9pm
 var KEEP_QUOTA = 30;      // leave this many of the day's emails for booking confirmations
@@ -149,18 +154,20 @@ function tokenOk_(what, given) {
 }
 
 function clubs_() {
-  var order = [], by = {}, coach = {}, none = { name: "", space: "" };
-  rows_(TAB.details).forEach(function (r) { coach[str_(r["Club ID"])] = { name: str_(r["Coach name"]), space: str_(r["Where it runs"]) }; });
+  var order = [], by = {}, coach = {}, none = { name: "", space: "", next: "", nextOn: "", goTo: "" };
+  rows_(TAB.details).forEach(function (r) { coach[str_(r["Club ID"])] = { name: str_(r["Coach name"]), space: str_(r["Where it runs"]),
+    next: str_(r["Next block"]), nextOn: str_(r["Next block changed"]), goTo: str_(r["Families continue at"]) }; });
   rows_(TAB.clubs).forEach(function (r) {
     var id = str_(r["Club ID"]);
     if (!id || !r["Session ID"]) return;
     if (!by[id]) {
       by[id] = { clubId: id, name: str_(r["Club name"]), venue: str_(r["Venue"]), address: str_(r["Address"]), coachEmail: str_(r["Coach email"]),
         coachName: (coach[id] || none).name, space: (coach[id] || none).space,
+        next: (coach[id] || none).next, nextOn: (coach[id] || none).nextOn, goTo: (coach[id] || none).goTo,
         dates: str_(r["Session dates (YYYY-MM-DD, comma separated)"]).split(",").map(function (d) { return d.trim(); }).filter(function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d); }).sort(), sessions: [] };
       order.push(id);
     }
-    by[id].sessions.push({ id: str_(r["Session ID"]), name: str_(r["Session name"]), time: str_(r["Time"]), open: yes_(r["Open for booking (yes/no)"]) });
+    by[id].sessions.push({ id: str_(r["Session ID"]), name: str_(r["Session name"]), time: str_(r["Time"]), places: Number(r["Places"]) || 0, open: yes_(r["Open for booking (yes/no)"]) });
   });
   return order.map(function (id) { return by[id]; });
 }
@@ -231,13 +238,14 @@ function parentPage_(p) {
   if (!l) return { kind: "bad" };
   var next = l.last ? nextLink_(l.club) : null;
   return { kind: "parent", b: p.b, s: p.s, k: p.k, last: l.last, club: l.club.name, date: niceDate_(l.date), kids: kidsOf_(l.booking).map(function (k) { return str_(k["First name"]); }),
-    answers: l.last ? STARS : ANSWERS, better: BETTER, again: again_(next), next: next };
+    answers: l.last ? STARS : ANSWERS, better: BETTER, again: again_(next), next: next,
+    askNext: l.last && l.club.next !== "Not running", moving: l.last && l.club.next === "Can't host" && !next };
 }
 function again_(next) { return [next ? REBOOK[0] : TELL_ME].concat(REBOOK.slice(1)); }
 /** Where to book the same school's next block, or null if it isn't open yet. */
 function nextLink_(club) {
   var next = nextBlock_(clubs_(), club);
-  return next ? { url: bookingUrl_(next), starts: niceDate_(next.dates[0]) } : null;
+  return next ? { url: bookingUrl_(next), starts: niceDate_(next.dates[0]), place: next.clubId === club.goTo ? next.venue : "" } : null;
 }
 function bookingUrl_(c) { return "https://proridecoaching.co.uk/freewheelerz/book/?club=" + encodeURIComponent(c.clubId); }
 function kidsOf_(booking) {
@@ -288,10 +296,10 @@ function sendParentFeedback(p) {
   p = p || {};
   var l = parentLink_(p);
   if (!l) throw new Error("This link has expired. Please email us instead.");
-  var answer = String(p.answer || ""), again = l.last ? String(p.again || "") : "";
+  var answer = String(p.answer || ""), asked = l.last && l.club.next !== "Not running", again = asked ? String(p.again || "") : "";
   if ((l.last ? STARS : ANSWERS).indexOf(answer) < 0) throw new Error(l.last ? "Please choose a star rating." : "Please choose one of the answers.");
   // Either "yes" is fine, in case booking opened or closed while they had the form open.
-  if (l.last && REBOOK.concat(TELL_ME).indexOf(again) < 0) throw new Error("Please tell us about the next block.");
+  if (asked && REBOOK.concat(TELL_ME).indexOf(again) < 0) throw new Error("Please tell us about the next block.");
   if (answer === BETTER && cell_(p.comment, 1500).length < 3) throw new Error("Please tell us what would make it better.");
   var id = str_(l.booking["Booking ID"]), parent = str_(l.booking["Parent name"]), comment = cell_(p.comment, 1500);
   withLock_(function () {
@@ -304,7 +312,7 @@ function sendParentFeedback(p) {
   if (p.contact === true || low || answer === BETTER) alert_((p.contact === true ? "A parent would like a reply: " : low ? "A parent wasn't happy: " : "A parent has a suggestion: ") + l.club.name,
     "<p><b>" + esc_(parent) + "</b> (" + esc_(str_(l.booking["Parent email"])) + ", " + esc_(str_(l.booking["Parent mobile"])) + ") answered <b>" + esc_(answer) + "</b></p>" +
     (comment ? "<p>" + esc_(comment) + "</p>" : ""));
-  return { ok: true, next: l.last && again !== "Not this time" ? nextLink_(l.club) : null };
+  return { ok: true, next: asked && again !== "Not this time" ? nextLink_(l.club) : null };
 }
 
 /** Alerts go to the Freewheelerz inbox only. They are also shown at the top of the admin app's Feedback tab. */
@@ -377,18 +385,34 @@ function sendDue_(today, hour) {
       });
     });
   });
-  // Booking has opened for a next block: one email each, and only to parents who asked to be told.
-  // Nobody else is emailed about it, because the privacy notice promises no marketing emails.
+  // The next block. Only two kinds of parent are ever emailed about it, because the privacy notice promises
+  // no marketing emails: those who asked to be told when booking opens, and those who said yes but haven't booked.
   if (feedback) rows_(TAB.parents).forEach(function (r) {
-    if (str_(r["Book again"]) !== TELL_ME) return;
+    var said = str_(r["Book again"]), tell = said === TELL_ME;
+    if (!tell && said !== REBOOK[0]) return;
     var c = all.filter(function (x) { return x.clubId === str_(r["Club ID"]); })[0], next = c && nextBlock_(all, c);
     var b = paid.filter(function (x) { return str_(x["Booking ID"]) === str_(r["Booking ID"]); })[0];
-    if (!b || !next || next.dates[0] <= today) return;
-    var to = str_(b["Parent email"]).toLowerCase();
+    if (!b || !next || next.dates[0] <= today || full_(next)) return;
+    if (!tell && today < addDays_(Utilities.formatDate(new Date(r["Sent"]), TZ, "yyyy-MM-dd"), FOLLOW_DAYS)) return;
+    var to = str_(b["Parent email"]).toLowerCase(), who = names_(b), place = next.clubId === c.goTo ? next.venue : c.name;
     if (paid.some(function (x) { return str_(x["Club ID"]) === next.clubId && str_(x["Parent email"]).toLowerCase() === to; })) return; // already booked
-    send("nextblock " + next.clubId + " " + str_(b["Booking ID"]), { to: str_(b["Parent email"]), subject: "Booking is open for the next Freewheelerz block",
-      htmlBody: "<p>Hi " + firstName_(b) + ",</p><p>You asked us to tell you when booking opened for the next block at " + esc_(c.name) + ". It's open now, and starts on <b>" + esc_(niceDate_(next.dates[0])) + "</b>.</p>" +
-        button_(bookingUrl_(next), "Book the next block") + "<p>Any questions, just reply to this email.</p><p>Thanks,<br>Freewheelerz</p>" });
+    send((tell ? "nextblock " : "followup ") + next.clubId + " " + str_(b["Booking ID"]), { to: str_(b["Parent email"]),
+      subject: tell ? "Booking is open for the next Freewheelerz block" : who + (kidsOf_(b).length > 1 ? " aren't" : " isn't") + " booked in for the next block yet",
+      htmlBody: "<p>Hi " + firstName_(b) + ",</p><p>" + (tell ? "You asked us to tell you when booking opened for the next block. It's open now."
+          : "Thanks for your feedback. You said you'd like " + esc_(who) + " to carry on with Freewheelerz, but we can't see a booking yet, so there isn't a place saved.") +
+        "</p><p>The next block starts on <b>" + esc_(niceDate_(next.dates[0])) + "</b> at " + esc_(place) + ".</p>" + button_(bookingUrl_(next), "Book the next block") +
+        "<p>" + (tell ? "Any questions, just reply to this email." : "If you've changed your mind or have already booked, there's nothing you need to do. We won't ask again.") + "</p><p>Thanks,<br>Freewheelerz</p>" });
+  });
+  // Prompts to Phil about each school's next block. The app's first screen shows the same thing, with the email to send.
+  all.forEach(function (c) {
+    var last = c.dates[c.dates.length - 1], from = addDays_(last, -ASK_DAYS);
+    if (from < c.dates[0]) from = c.dates[0];
+    if (today > last || laterBlocks_(all, c).length) return;
+    if (!c.next && today >= from) send("ask " + c.clubId, { to: reply, subject: "Time to ask " + c.name + " about the next block",
+      htmlBody: "<p>The last session at <b>" + esc_(c.name) + "</b> is on " + esc_(niceDate_(last)) + ". Please ask the school now if it can host another block and which dates suit.</p>" +
+        "<p>Open the Freewheelerz app: the email to send is ready on the first screen. If they can't host, this leaves time to find the families somewhere else.</p>" });
+    if (c.next === "Asked" && c.nextOn && today >= addDays_(c.nextOn, CHASE_DAYS)) send("chase " + c.clubId, { to: reply, subject: "No reply yet from " + c.name + " about the next block",
+      htmlBody: "<p>You asked <b>" + esc_(c.name) + "</b> about the next block on " + esc_(niceDate_(c.nextOn)) + ". If they've replied, tap their answer in the Freewheelerz app. If not, it's worth ringing them: the last session is on " + esc_(niceDate_(last)) + ".</p>" });
   });
   if (count) log_("feedback: emails sent", count + " on " + today);
   return count;
@@ -421,12 +445,24 @@ function ask_(c, b, date, last, url) {
       "<p style='color:#555;font-size:12px'>Don't want to be asked each week? Tick the box at the bottom of the form.</p>" };
 }
 
-/** The same school's next block, if it's set up and open for booking. */
-function nextBlock_(all, c) {
+/** Blocks these families could carry on to, soonest first: the same school's, or the new host Phil has chosen. */
+function laterBlocks_(all, c) {
   return all.filter(function (x) {
-    return x.clubId !== c.clubId && x.name.toLowerCase() === c.name.toLowerCase() && x.dates[0] > c.dates[c.dates.length - 1] &&
-      x.sessions.some(function (s) { return s.open; });
-  })[0] || null;
+    return x.clubId !== c.clubId && x.dates[0] > c.dates[c.dates.length - 1] && (c.goTo ? x.clubId === c.goTo : x.name.toLowerCase() === c.name.toLowerCase());
+  }).sort(function (a, z) { return a.dates[0] < z.dates[0] ? -1 : 1; });
+}
+/** The next block they can book now, or null if there isn't one open. */
+function nextBlock_(all, c) {
+  return laterBlocks_(all, c).filter(function (x) { return x.sessions.some(function (s) { return s.open; }); })[0] || null;
+}
+function full_(c) {
+  var kids = kids_(c.clubId);
+  return !c.sessions.some(function (s) { return s.open && kids.filter(function (k) { return k.sessionId === s.id; }).length < s.places; });
+}
+/** "Kit", or "Kit and Max". */
+function names_(b) {
+  var n = kidsOf_(b).map(function (k) { return str_(k["First name"]); });
+  return n.length > 1 ? n.slice(0, -1).join(", ") + " and " + n[n.length - 1] : n[0] || "Your child";
 }
 function button_(href, label) {
   return '<p><a href="' + esc_(href) + '" style="display:inline-block;background:#1d6fb8;color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:bold">' + esc_(label) + "</a></p>";

@@ -115,7 +115,7 @@ const FB = "Feedback emails on", RE = "Reminder emails on";
     assert.deepStrictEqual(["3.30–4.10pm", "4.15–4.55pm", "9.30-10.15am", "11.30am–12.15pm", "3:15-4:00", "5–6pm", "tbc", "7.30-8.30pm"].map(e), [17, 17, 11, 13, 16, 18, 17, 20]);
   });
   await test("it can be set to ask parents after the first and last session only; the coach is still asked every time", () => {
-    const t = boot("2027-01-18T17:05:00Z").ready(FB).set("Ask parents", "first and last"); assert.deepStrictEqual(t.due().map((m) => m.to), ["coach@example.com"]);
+    const t = boot("2027-01-18T17:05:00Z").ready(FB).set("Ask parents", "first and last"); assert.deepStrictEqual(t.due().map((m) => m.to), ["coach@example.com", "club@example.com"], "the second is the prompt to Phil about the next block");
     t.state.now = "2027-02-08T17:05:00Z"; assert.strictEqual(t.due().length, 4);
   });
   await test("stops before using up the day's emails, so booking confirmations can still go", () => {
@@ -207,6 +207,34 @@ const FB = "Feedback emails on", RE = "Reminder emails on";
     const h = t.sheets.Bookings.rows[0], again = t.sheets.Bookings.rows.find((r) => r[h.indexOf("Parent email")] === "hal@example.com").slice(); again[0] = "FW-HAL2"; again[h.indexOf("Club ID")] = "cot-2027-2"; t.sheets.Bookings.rows.push(again);
     const m = t.due(); assert.deepStrictEqual(m.map((x) => x.to), ["bob@example.com"], "not Alice, who said no, nor Hal, who has already booked"); assert.ok(/club=cot-2027-2/.test(m[0].htmlBody) && /You asked us to tell you/.test(m[0].htmlBody));
     assert.strictEqual(t.due().length, 0, "once only");
+  });
+  const details = (t, ...more) => { t.sheets["School details"] = admin.emptySheet(); t.sheets["School details"].rows.push(["Club ID", "Coach name", "Where it runs", "Next block", "Next block changed", "Families continue at"], ["cot-2027-1", "Kate", "Indoors", ...more]); return t.sheets["School details"].rows[1]; };
+  await test("yes to the next block but not booked: one email two days later, never to anyone who has booked or said no", async () => {
+    const t = boot("2027-02-08T17:05:00Z").ready(FB), mail = t.due(), row = addNext(t, "yes");
+    for (const [to, say] of [["bob@example.com", "Yes please"], ["alice@example.com", "Not this time"], ["hal@example.com", "Yes please"]]) { const p = await t.open(t.link(mail.find((m) => m.to === to).htmlBody)); p.pick("answer", "4 stars"); p.pick("again", say); p.send(); }
+    const h = t.sheets.Bookings.rows[0], b = t.sheets.Bookings.rows.find((r) => r[h.indexOf("Parent email")] === "hal@example.com").slice(); b[0] = "FW-HAL2"; b[h.indexOf("Club ID")] = "cot-2027-2"; t.sheets.Bookings.rows.push(b);
+    t.state.now = "2027-02-09T18:00:00Z"; assert.strictEqual(t.due().length, 0, "not the next day");
+    t.state.now = "2027-02-10T09:00:00Z"; row[14] = "no"; assert.strictEqual(t.due().length, 0, "not if booking has closed"); row[14] = "yes"; const places = row[11]; row[11] = 0; assert.strictEqual(t.due().length, 0, "not if it's full"); row[11] = places;
+    const m = t.due(); assert.deepStrictEqual(m.map((x) => x.to), ["bob@example.com"]); assert.ok(/Zed and Amy aren't booked in/.test(m[0].subject) && /club=cot-2027-2/.test(m[0].htmlBody));
+    t.state.now = "2027-02-15T09:00:00Z"; assert.strictEqual(t.due().length, 0, "once only");
+  });
+  await test("Phil is prompted three weeks before the last session, once, and again a week after asking if there's no reply", () => {
+    const t = boot("2027-01-17T10:00:00Z").ready(RE), prompts = () => t.due().filter((m) => m.to === "club@example.com").map((m) => m.subject);
+    assert.deepStrictEqual(prompts(), []); t.state.now = "2027-01-18T09:00:00Z"; assert.deepStrictEqual(prompts(), ["Time to ask Cottingley about the next block"]); t.state.now = "2027-01-19T09:00:00Z"; assert.deepStrictEqual(prompts(), []);
+    const d = details(t, "Asked", "2027-01-19", ""); t.state.now = "2027-01-25T09:00:00Z"; assert.deepStrictEqual(prompts(), []); t.state.now = "2027-01-26T09:00:00Z"; assert.deepStrictEqual(prompts(), ["No reply yet from Cottingley about the next block"]);
+    d[3] = "Yes"; t.state.now = "2027-01-27T09:00:00Z"; assert.deepStrictEqual(prompts(), []);
+    const u = boot("2027-01-18T09:00:00Z").ready(RE); addNext(u, "no"); assert.strictEqual(u.due().filter((m) => m.to === "club@example.com").length, 0, "no prompt if the next block is already in");
+  });
+  await test("the school can't host: parents are told a new place is being found, then offered the new host by name", async () => {
+    const t = boot("2027-02-08T17:05:00Z").ready(FB), d = details(t, "Can't host", "2027-02-01", ""), link = t.link(parentMail(t, "alice@example.com").htmlBody);
+    let p = await t.open(link); assert.ok(/We're finding a new place to run it/.test(p.text()) && /tell me when booking opens/.test(p.text())); p.pick("answer", "5 stars"); p.pick("again", "Yes please, tell me when booking opens"); p.send();
+    const n = addNext(t, "yes"); n[0] = "beech-1"; n[1] = "Beech"; n[2] = "Beech Primary School"; t.state.now = "2027-02-09T09:00:00Z"; assert.strictEqual(t.due().length, 0, "another school isn't offered until Phil chooses it");
+    d[5] = "beech-1"; const m = t.due(); assert.deepStrictEqual(m.map((x) => x.to), ["alice@example.com"]); assert.ok(/Beech Primary School/.test(m[0].htmlBody) && /club=beech-1/.test(m[0].htmlBody));
+    p = await t.open(link); assert.ok(/Monday 22 February at Beech Primary School/.test(p.text()));
+  });
+  await test("no next block planned: parents aren't asked about one", async () => {
+    const t = boot("2027-02-08T17:05:00Z").ready(FB); details(t, "Not running", "2027-02-01", ""); const p = await t.open(t.link(parentMail(t, "alice@example.com").htmlBody));
+    assert.ok(!/next block/.test(p.text())); p.pick("answer", "5 stars"); p.send(); assert.ok(/Thank you/.test(p.text())); assert.strictEqual(rowsOf(t, "Parent feedback")[0]["Book again"], "");
   });
   await test("one parent's link can't open or answer for another booking or date", () => {
     const t = boot().ready(FB), l = t.link(parentMail(t, "alice@example.com").htmlBody);

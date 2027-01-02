@@ -258,9 +258,76 @@ test("automatic emails can't be turned on before they're set up, and each switch
   t.api("api_setEmails", "feedback", true); t.api("api_setEmails", "endsOnly", true); t.api("api_setEmails", "reminders", false);
   f = t.api("api_feedback"); assert.deepStrictEqual([f.reminders, f.on, f.endsOnly], [false, true, true]);
 });
+const inDays = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+const runs = (t, ...days) => t.sheets.Clubs.rows.slice(1).filter((r) => r[0] === "cot-2027-1").forEach((r) => { r[5] = days.map(inDays).join(", "); });
+const addBlock = (t, id, name, open, ...days) => { const r = t.sheets.Clubs.rows[1].slice(); r[0] = id; r[1] = name; r[5] = days.map(inDays).join(", "); r[14] = open; t.sheets.Clubs.rows.push(r); return r; };
+const plain = (x) => JSON.parse(JSON.stringify(x));
+const todo = (t) => plain(t.api("api_overview").nextBlocks.map((n) => n.step));
+test("next block: nothing until three weeks before the end, then ask, wait, set up, open, done", () => {
+  const t = boot(); seed(t); runs(t, -6, 1, 8, 15, 22); assert.deepStrictEqual(todo(t), []);
+  runs(t, -7, 0, 7, 14, 21); assert.deepStrictEqual(todo(t), ["ask"]); const n = t.api("api_overview").nextBlocks[0]; assert.strictEqual(n.children, 5); assert.strictEqual(n.replyBy, inDays(7));
+  t.api("api_setNextBlock", "cot-2027-1", "Asked", ""); assert.deepStrictEqual(todo(t), ["waiting"]); t.sheets["School details"].rows[1][11] = inDays(-8); assert.strictEqual(t.api("api_overview").nextBlocks[0].days, 8);
+  t.api("api_setNextBlock", "cot-2027-1", "Yes", ""); assert.deepStrictEqual(todo(t), ["setup"]);
+  const b = addBlock(t, "cot-2027-2", "Cottingley", "no", 35, 42); assert.deepStrictEqual(todo(t), ["open"]); b[14] = "yes"; assert.deepStrictEqual(todo(t), []);
+});
+test("next block: can't host, then families are sent to a new school's block that starts later", () => {
+  const t = boot(); seed(t); runs(t, -7, 0, 7); t.api("api_saveDetails", "cot-2027-1", { contactPhone: "01274 000000" }); t.api("api_setNextBlock", "cot-2027-1", "Can't host", ""); assert.deepStrictEqual(todo(t), ["find"]);
+  addBlock(t, "early-1", "Early", "yes", 3, 10); addBlock(t, "beech-1", "Beech", "no", 21, 28); assert.deepStrictEqual(plain(t.api("api_overview").nextBlocks[0].options.map((o) => o.clubId)), ["beech-1"]);
+  for (const bad of ["early-1", "cot-2027-1", "nope"]) assert.throws(() => t.api("api_setNextBlock", "cot-2027-1", "Can't host", bad), /starts after/); assert.throws(() => t.api("api_setNextBlock", "cot-2027-1", "Maybe", ""), /choose one/);
+  t.api("api_setNextBlock", "cot-2027-1", "Can't host", "beech-1"); assert.deepStrictEqual(todo(t), ["open"]);
+  t.api("api_saveDetails", "cot-2027-1", { contactPhone: "01274 111111" }); const r = t.sheets["School details"].rows; assert.strictEqual(r.length, 2); assert.deepStrictEqual([r[1][3], r[1][10], r[1][12]], ["01274 111111", "Can't host", "beech-1"], "changing the contact keeps the answer");
+  t.api("api_setNextBlock", "cot-2027-1", "Not running", ""); assert.deepStrictEqual(todo(t), []);
+});
+const ready = (t) => { t.sheets.Settings.rows.push(["Parents' email (replies go here)", "club@example.com"]); return t; };
+const msg = (x) => ({ id: "m1", clubId: "cot-2027-1", subject: "Hello", message: "First <b>part</b>.\n\nSecond part\nof it.", ...x });
+test("messages: one email per family, to paid live bookings only, never showing other addresses", () => {
+  const t = ready(boot()); seed(t); const r = t.api("api_message", msg({ coach: true })); assert.strictEqual(r.sent, 4);
+  assert.deepStrictEqual(t.state.sent.map((m) => m.to).sort(), ["alice@example.com", "bob@example.com", "coach@example.com", "hal@example.com"]);
+  assert.ok(t.state.sent.every((m) => m.name === "Freewheelerz" && m.replyTo === "club@example.com" && !m.cc && !m.bcc)); const h = t.state.sent.find((m) => m.to === "bob@example.com").htmlBody;
+  assert.ok(/Hi Bob,/.test(h) && /&lt;b&gt;/.test(h) && /Second part<br>of it/.test(h)); assert.strictEqual(t.sheets["Messages sent"].rows.length, 2);
+  assert.strictEqual(t.api("api_message", msg({ coach: true })).already, true); assert.strictEqual(t.state.sent.length, 4, "a double tap sends nothing more");
+});
+test("messages: one session, one booking, or a test to Phil only", () => {
+  const t = ready(boot()); seed(t); t.api("api_message", msg({ sessionId: "S2" })); assert.deepStrictEqual(t.state.sent.map((m) => m.to), ["bob@example.com"]); t.state.sent.length = 0;
+  t.api("api_message", msg({ id: "m2", bookingId: "FW-A" })); assert.deepStrictEqual(t.state.sent.map((m) => m.to), ["alice@example.com"]); t.state.sent.length = 0;
+  t.api("api_message", msg({ id: "m3", test: true })); assert.deepStrictEqual(t.state.sent.map((m) => m.to + m.subject), ["club@example.comTEST: Hello"]); t.api("api_message", msg({ id: "m3" })); assert.strictEqual(t.state.sent.length, 4, "a test doesn't use up the real send");
+});
+test("messages: refused when empty, when there aren't enough emails left today, or with nobody to send to; a failure is reported", () => {
+  const t = ready(boot()); seed(t); for (const bad of [{ subject: "" }, { message: "Hi" }, { id: "" }, { clubId: "x" }, { bookingId: "FW-C" }, { bookingId: "FW-G" }]) assert.throws(() => t.api("api_message", msg(bad)));
+  t.state.mail.quota = 2; assert.throws(() => t.api("api_message", msg()), /only let 2 more/); assert.strictEqual(t.state.sent.length, 0); assert.ok(!t.sheets["Messages sent"]); t.state.mail.quota = 90;
+  const h = t.sheets.Bookings.rows[0].indexOf("Parent email"); t.sheets.Bookings.rows.find((r) => r[0] === "FW-A")[h] = "bounce@example.com"; assert.deepStrictEqual(plain(t.api("api_message", msg())), { ok: true, sent: 2, failed: ["bounce@example.com"] });
+  assert.throws(() => { const u = boot(); seed(u); u.api("api_message", msg()); }, /Settings/);
+});
+test("dates: move, cancel and add, on every session of the school, kept in order", () => {
+  const t = boot(); seed(t); runs(t, 2, 9, 16); const dates = () => t.sheets.Clubs.rows.slice(1).map((r) => r[5]);
+  t.api("api_changeDate", "cot-2027-1", inDays(2), inDays(23)); assert.deepStrictEqual(dates(), Array(2).fill([9, 16, 23].map(inDays).join(", "))); t.api("api_changeDate", "cot-2027-1", inDays(16), ""); t.api("api_changeDate", "cot-2027-1", "", inDays(11));
+  assert.deepStrictEqual(dates(), Array(2).fill([9, 11, 23].map(inDays).join(", ")));
+  for (const [a, b] of [["", ""], [inDays(5), inDays(6)], [inDays(9), inDays(11)], [inDays(9), inDays(-3)], [inDays(9), "2027-02-31"], [inDays(9), "soon"]]) assert.throws(() => t.api("api_changeDate", "cot-2027-1", a, b)); runs(t, -7, 0, 7); assert.throws(() => t.api("api_changeDate", "cot-2027-1", inDays(-7), inDays(9)), /already been/);
+  runs(t, 3); assert.throws(() => t.api("api_changeDate", "cot-2027-1", inDays(3), ""), /only session/);
+});
+test("moving a child: only into a space, only paid bookings, and only that child moves", () => {
+  const t = boot(); seed(t); const at = (id, c) => t.sheets.Children.rows.find((r) => r[0] === id && r[4] === c)[3];
+  assert.throws(() => t.api("api_moveChild", "FW-A", "1", "S2"), /full/); t.api("api_moveChild", "FW-B", "1", "S1"); assert.strictEqual(at("FW-B", "Zed"), "S1");
+  t.sheets.Clubs.rows[2][11] = 15; t.api("api_moveChild", "FW-A", "1", "S2"); assert.strictEqual(at("FW-A", "Ella"), "S2"); assert.strictEqual(at("FW-H", "Joe"), "S1");
+  for (const bad of [["FW-C", "1", "S2"], ["FW-A", "9", "S1"], ["FW-A", "1", "S9"], ["nope", "1", "S1"]]) assert.throws(() => t.api("api_moveChild", ...bad));
+});
+test("correcting a school: saved on each session, never below the children booked; dates and open/closed stay", () => {
+  const t = boot(); seed(t); const f = { venue: "New venue", address: "New address", price: "9", siblingPrice: "8", sessions: [{ time: "3.20–4pm", ages: "Younger", yearGroups: ["Nursery"], places: "12" }, { time: "4.05–4.45pm", ages: "Older", yearGroups: ["Reception"], places: "10" }] };
+  const was = t.sheets.Clubs.rows.slice(1).map((r) => [r[0], r[1], r[5], r[14], r[15]]); t.api("api_editClub", "cot-2027-1", f); assert.deepStrictEqual(t.sheets.Clubs.rows[2].slice(2, 14).filter((_, i) => i !== 2 && i !== 3), ["New venue", "New address", "S2", "Session 2", "4.05–4.45pm", "Older", "Reception", 10, 9, 8]);
+  assert.deepStrictEqual(t.sheets.Clubs.rows.slice(1).map((r) => [r[0], r[1], r[5], r[14], r[15]]), was); f.sessions[0].places = "1"; assert.throws(() => t.api("api_editClub", "cot-2027-1", f), /already has/); f.sessions.pop(); assert.throws(() => t.api("api_editClub", "cot-2027-1", f));
+});
+test("possible hosts: added once, updated in place, due ones shown, and a phone number stays text", () => {
+  const t = boot(); seed(t); const id = t.api("api_saveHost", { school: "Westgate Primary", contactPhone: "01943 000000", stage: "Contacted", nextOn: inDays(-1) }).id; t.api("api_saveHost", { school: "Poplar Street", nextOn: inDays(4) });
+  assert.throws(() => t.api("api_saveHost", { school: "westgate primary" }), /already on the list/); assert.deepStrictEqual(plain(t.api("api_overview").hostsDue.map((h) => h.school)), ["Westgate Primary"]);
+  t.api("api_saveHost", { id, school: "Westgate Primary", contactPhone: "01943 111111", stage: "Said no", nextOn: inDays(-1), notes: "=1+1" }); assert.strictEqual(t.sheets["Possible hosts"].rows.length, 3); assert.deepStrictEqual(t.sheets["Possible hosts"].rows[1].slice(0, 10), [id, "Westgate Primary", "", "", "", "01943 111111", "", "Said no", inDays(-1), "'=1+1"]);
+  assert.strictEqual(t.api("api_overview").hostsDue.length, 0); for (const bad of [{ school: "" }, { school: "New", contactEmail: "x" }, { school: "New", stage: "?" }, { school: "New", nextOn: "soon" }, { id: "H99", school: "New" }]) assert.throws(() => t.api("api_saveHost", bad));
+});
+test("money: what's left after the coach and the school's charge, for every week of the block", () => {
+  const t = boot(); seed(t); t.api("api_saveDetails", "cot-2027-1", { charge: "10", coachCost: "60" }); const c = t.api("api_overview").clubs[0]; assert.strictEqual(c.costs, 70 * c.dates.length); assert.strictEqual(c.left, c.net - c.costs);
+});
 test("only an allowed person can use the new functions", () => {
   const t = boot({ email: "stranger@example.com" }); seed(t);
-  for (const [n, ...a] of [["api_saveDetails", "cot-2027-1", {}], ["api_feedback"], ["api_setEmails", "feedback", false], ["api_setDealt", "report", "x", true]]) assert.throws(() => t.api(n, ...a), /Not allowed/, n);
+  for (const [n, ...a] of [["api_saveDetails", "cot-2027-1", {}], ["api_feedback"], ["api_setEmails", "feedback", false], ["api_setDealt", "report", "x", true], ["api_setNextBlock", "cot-2027-1", "Yes", ""], ["api_message", {}], ["api_changeDate", "cot-2027-1", "", ""], ["api_moveChild", "FW-A", "1", "S2"], ["api_editClub", "cot-2027-1", {}], ["api_saveHost", {}]]) assert.throws(() => t.api(n, ...a), /Not allowed/, n);
 });
 
 // ---- the page itself --------------------------------------------------------------------------

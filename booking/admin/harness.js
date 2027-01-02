@@ -41,7 +41,8 @@ function boot(opts = {}) {
     Clubs: makeSheet(CLUB_HEADERS), Bookings: makeSheet(BOOKING_HEADERS), Children: makeSheet(CHILD_HEADERS),
     Settings: makeSheet(["Setting", "Value"]), Log: makeSheet(["Time", "What", "Details"]),
   };
-  const state = { email: opts.email === undefined ? "owner@example.com" : opts.email, output: null };
+  const sent = [], mail = { quota: 90 };
+  const state = { sent, mail, email: opts.email === undefined ? "owner@example.com" : opts.email, output: null };
   const ctx = {
     console, Date, Math, JSON, String, Number, Object, Array, RegExp, isNaN,
     Utilities: {
@@ -55,6 +56,7 @@ function boot(opts = {}) {
       },
     },
     Session: { getActiveUser: () => ({ getEmail: () => state.email }) },
+    MailApp: { getRemainingDailyQuota: () => mail.quota, sendEmail: (m) => { if (/^bounce@/.test(m.to)) throw new Error("no"); sent.push(JSON.parse(JSON.stringify(m))); } },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     SpreadsheetApp: { openById: () => ({ getSheetByName: (n) => sheets[n] || null, insertSheet: (n) => (sheets[n] = emptySheet()), getOwner: () => ({ getEmail: () => "Owner@Example.com" }) }) },
     HtmlService: {

@@ -17,7 +17,11 @@
 
 var SHEET_ID = "1XjNM_hzAm9aJA5EVox-aH2Sohfow6nhSncJImuUabc0";
 var TAB = { clubs: "Clubs", bookings: "Bookings", children: "Children", settings: "Settings", log: "Log",
-  details: "School details", reports: "Coach reports", parents: "Parent feedback" };
+  details: "School details", reports: "Coach reports", parents: "Parent feedback", messages: "Messages sent", hosts: "Possible hosts" };
+var MESSAGE_HEADERS = ["ID", "Sent", "Club ID", "To", "Subject", "Message", "Emails"];
+var HOST_HEADERS = ["ID", "School", "Town or postcode", "Contact name", "Contact email", "Contact phone", "Coach nearby", "Stage", "Next step on", "Notes", "Updated"];
+var STAGES = ["To contact", "Contacted", "Interested", "Agreed", "Said no"];
+var REPLY_TO = "Parents' email (replies go here)"; // the Freewheelerz inbox
 var TZ = "Europe/London";
 var SITE = "https://proridecoaching.co.uk";
 var ADMIN_USERS_SETTING = "Admin app users (comma separated emails)";
@@ -30,7 +34,11 @@ var CLUB_HEADERS = [
 ];
 // Kept in their own tab, never read by the booking system or shown to parents.
 var DETAIL_HEADERS = ["Club ID", "Contact name", "Contact email", "Contact phone", "Coach name", "Where it runs",
-  "School charge per week (£)", "Arrival and collection", "Notes", "Updated"];
+  "School charge per week (£)", "Arrival and collection", "Notes", "Updated",
+  "Next block", "Next block changed", "Families continue at", "Coach cost per week (£)"];
+// What the school has said about its next block. The reminders and feedback app reads these too.
+var NEXT_STATES = ["", "Asked", "Yes", "Can't host", "Not running"];
+var ASK_DAYS = 21; // ask the school three weeks before the block's last session (same in the feedback app)
 var SPACES = ["Indoors", "Outdoors", "Outdoors, indoors if wet"];
 // Shared with the feedback app (booking/feedback), which creates the link key and address when it is set up.
 var FEEDBACK_ON = "Feedback emails on (yes/no)";
@@ -187,11 +195,14 @@ function api_overview() {
     perClub[id].refunded += num_(b["Refunded (£)"]);
   });
 
+  var details = details_();
   var clubs = groupClubs_().map(function (c) {
+    var d = details[c.clubId] || { charge: 0, coachCost: 0 }, costs = (d.charge + d.coachCost) * c.dates.length;
     var t = perClub[c.clubId] || { taken: 0, refunded: 0 };
     return {
       clubId: c.clubId, name: c.name, venue: c.venue, day: c.day, dates: c.dates,
       taken: pounds_(t.taken), refunded: pounds_(t.refunded), net: pounds_(t.taken - t.refunded),
+      costs: pounds_(costs), left: pounds_(t.taken - t.refunded - costs),
       sessions: c.sessions.map(function (s) {
         var key = s.clubId + "|" + s.sessionId;
         var b = booked[key] || 0, h = held[key] || 0;
@@ -224,7 +235,7 @@ function api_overview() {
   return { ok: true, user: me, now: stamp_(now),
     totals: { paidBookings: paidBookings, children: liveChildren, taken: pounds_(taken), refunded: pounds_(refunded),
       net: pounds_(taken - refunded), testBookings: test.length },
-    lookAt: toLookAt_(), clubs: clubs, recent: recent };
+    lookAt: toLookAt_(), nextBlocks: nextBlocks_(), hostsDue: hostsDue_(), clubs: clubs, recent: recent };
 }
 
 // ---------------------------------------------------------------------------
@@ -237,14 +248,14 @@ function api_bookings() {
   rows_(TAB.children).forEach(function (c) {
     var id = c["Booking ID"];
     (kidsBy[id] = kidsBy[id] || []).push({
-      name: (str_(c["First name"]) + " " + str_(c["Surname"])).trim(), dob: str_(c["Date of birth"]),
+      child: str_(c["Child"]), name: (str_(c["First name"]) + " " + str_(c["Surname"])).trim(), dob: str_(c["Date of birth"]),
       school: str_(c["School"]), year: str_(c["Year group"]), needs: str_(c["Medical / additional needs"]),
       tall: str_(c["Tall for age?"]), photos: str_(c["Photo permission"]), price: num_(c["Price (£)"]),
       sessionId: str_(c["Session ID"]), status: str_(c["Status"])
     });
   });
-  var clubName = {}, sessionName = {};
-  clubRows_().forEach(function (s) { clubName[s.clubId] = s.clubName; sessionName[s.clubId + "|" + s.sessionId] = s.sessionName + ", " + s.time; });
+  var clubName = {}, sessionName = {}, taken = taken_(), sessions = {};
+  clubRows_().forEach(function (s) { (sessions[s.clubId] = sessions[s.clubId] || []).push(s); clubName[s.clubId] = s.clubName; sessionName[s.clubId + "|" + s.sessionId] = s.sessionName + ", " + s.time; });
 
   var list = rows_(TAB.bookings).filter(function (b) { return b["Booking ID"]; })
     .sort(function (a, z) { return new Date(z["Created"]) - new Date(a["Created"]); }).slice(0, 500)
@@ -252,12 +263,15 @@ function api_bookings() {
       var club = str_(b["Club ID"]);
       var kids = (kidsBy[b["Booking ID"]] || []).map(function (k) {
         k.session = sessionName[club + "|" + k.sessionId] || k.sessionId;
+        // The other sessions this child could move to, for paid bookings only.
+        k.moves = b["Status"] !== "PAID" && b["Status"] !== "PART REFUNDED" ? [] : (sessions[club] || []).filter(function (s) { return s.sessionId !== k.sessionId; }).map(function (s) {
+          return { sessionId: s.sessionId, label: s.sessionName + ", " + s.time, left: Math.max(0, s.places - (taken[club + "|" + s.sessionId] || 0)) }; });
         return k;
       });
       var pay = str_(b["Stripe payment"]);
       return {
         id: str_(b["Booking ID"]), created: stamp_(b["Created"]), status: str_(b["Status"]), mode: str_(b["Mode"]),
-        club: clubName[club] || club, parent: str_(b["Parent name"]), email: str_(b["Parent email"]),
+        clubId: club, club: clubName[club] || club, parent: str_(b["Parent name"]), email: str_(b["Parent email"]),
         mobile: str_(b["Parent mobile"]), emergency: str_(b["Emergency contact"]), emergencyPhone: str_(b["Emergency phone"]),
         total: num_(b["Total (£)"]), refunded: num_(b["Refunded (£)"]), paidAt: stamp_(b["Paid at"]),
         payment: /^pi_[A-Za-z0-9]+$/.test(pay) ? pay : "", kids: kids
@@ -304,7 +318,195 @@ function api_clubs() {
   var details = details_();
   return { ok: true, today: Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd"), yearGroups: YEAR_GROUPS, days: DAYS,
     spaces: SPACES, defaultCoachEmail: DEFAULT_COACH_EMAIL,
-    clubs: groupClubs_().map(function (c) { c.details = details[c.clubId] || null; return c; }) };
+    stages: STAGES, hosts: hosts_(), ready: !!setting_(REPLY_TO),
+    clubs: groupClubs_().map(function (c) {
+      c.details = details[c.clubId] || null;
+      c.families = { all: recipients_(c.clubId, "", "").length };
+      c.sessions.forEach(function (s) { c.families[s.sessionId] = recipients_(c.clubId, s.sessionId, "").length; });
+      return c;
+    }) };
+}
+
+/** Places taken in every session: paid, or being paid for right now. */
+function taken_() {
+  var on = {}, n = {}, now = new Date();
+  rows_(TAB.bookings).forEach(function (b) {
+    if (b["Status"] === "PAID" || b["Status"] === "PART REFUNDED" || (b["Status"] === "HELD" && new Date(b["Hold expires"]) > now)) on[b["Booking ID"]] = true;
+  });
+  rows_(TAB.children).forEach(function (k) { if (on[k["Booking ID"]]) { var id = str_(k["Club ID"]) + "|" + str_(k["Session ID"]); n[id] = (n[id] || 0) + 1; } });
+  return n;
+}
+
+// ---------------------------------------------------------------------------
+// Running a club: message the parents, change a date, move a child, correct a school
+// ---------------------------------------------------------------------------
+
+function locked_(fn) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+
+/** One address per family, for real paid bookings: a whole club, one session, or one booking. */
+function recipients_(clubId, sessionId, bookingId) {
+  var inSession = {}, seen = {}, out = [];
+  if (sessionId) rows_(TAB.children).forEach(function (k) { if (str_(k["Session ID"]) === sessionId) inSession[k["Booking ID"]] = true; });
+  rows_(TAB.bookings).forEach(function (b) {
+    if (b["Mode"] !== "live" || (b["Status"] !== "PAID" && b["Status"] !== "PART REFUNDED") || str_(b["Club ID"]) !== clubId) return;
+    if ((sessionId && !inSession[b["Booking ID"]]) || (bookingId && str_(b["Booking ID"]) !== bookingId)) return;
+    var email = str_(b["Parent email"]), key = email.toLowerCase();
+    if (!email || seen[key]) return;
+    seen[key] = true;
+    out.push({ email: email, first: str_(b["Parent name"]).split(" ")[0] });
+  });
+  return out;
+}
+
+/**
+ * Emails parents one by one (nobody sees anyone else's address), from Freewheelerz, with replies to the
+ * Freewheelerz inbox. m.test sends it to that inbox only. m.id stops a double tap sending it twice.
+ */
+function api_message(m) {
+  var me = requireAdmin_();
+  m = m || {};
+  var id = String(m.id || "").slice(0, 40), subject = cell_(m.subject, 120).replace(/^'/, ""), reply = setting_(REPLY_TO);
+  var text = String(m.message || "").replace(/\r/g, "").replace(/[\u0000-\u0009\u000b-\u001f]/g, " ").trim().slice(0, 4000);
+  if (!id) throw new Error("Please close this message and start again.");
+  if (subject.length < 3) throw new Error("Please give it a subject.");
+  if (text.length < 10) throw new Error("Please write the message.");
+  if (!reply) throw new Error("The Freewheelerz email address is missing from the Settings tab.");
+  return locked_(function () {
+    var club = groupClubs_().filter(function (c) { return c.clubId === m.clubId; })[0];
+    if (!club) throw new Error("Club not found");
+    if (!m.test && rows_(TAB.messages).some(function (r) { return str_(r["ID"]) === id; })) return { ok: true, sent: 0, already: true };
+    var to = m.test ? [{ email: reply, first: "Phil" }] : recipients_(club.clubId, String(m.sessionId || ""), String(m.bookingId || ""));
+    if (!to.length) throw new Error("There's nobody to send it to yet.");
+    if (!m.test && m.coach === true && club.coachEmail) to.push({ email: club.coachEmail, first: ((details_()[club.clubId] || {}).coachName || "").split(" ")[0] });
+    var left = MailApp.getRemainingDailyQuota();
+    if (to.length > left) throw new Error("Google will only let " + left + " more emails go out today, and this needs " + to.length + ". Please try again tomorrow, or ring them.");
+    var html = text.split(/\n{2,}/).map(function (p) { return "<p>" + esc_(p).replace(/\n/g, "<br>") + "</p>"; }).join("");
+    if (!m.test) newRow_(TAB.messages, MESSAGE_HEADERS, [id, new Date(), club.clubId, m.bookingId ? "Booking " + cell_(m.bookingId, 20) : m.sessionId ? cell_(m.sessionId, 10) : "Everyone", cell_(subject, 120), cell_(text, 4000), to.length]);
+    var failed = [];
+    to.forEach(function (t) {
+      try {
+        MailApp.sendEmail({ to: t.email, name: "Freewheelerz", replyTo: reply, subject: (m.test ? "TEST: " : "") + subject,
+          htmlBody: "<p>Hi" + (t.first ? " " + esc_(t.first) : "") + ",</p>" + html + "<p>Thanks,<br>Freewheelerz</p>" });
+      } catch (e) { failed.push(t.email); }
+    });
+    log_("admin: message " + (m.test ? "tested" : "sent"), club.clubId + ": " + subject + " (" + (to.length - failed.length) + " emails) by " + me);
+    return { ok: true, sent: to.length - failed.length, failed: failed };
+  });
+}
+function esc_(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+/** Adds a row to one of this app's own tabs, making the tab the first time. */
+function newRow_(name, headers, row) {
+  var book = ss_(), sh = book.getSheetByName(name);
+  if (!sh) { sh = book.insertSheet(name); sh.getRange(1, 1, 1, headers.length).setValues([headers]); }
+  sh.getRange(sh.getLastRow() + 1, 1, 1, headers.length).setValues([row]);
+}
+
+/** Moves a session to another date (from, to), cancels one (from, "") or adds one ("", to). Parents aren't told by this. */
+function api_changeDate(clubId, from, to) {
+  var me = requireAdmin_(), today = isoToday_();
+  from = String(from || ""); to = String(to || "");
+  return locked_(function () {
+    var club = groupClubs_().filter(function (c) { return c.clubId === clubId; })[0];
+    if (!club) throw new Error("Club not found");
+    var dates = club.dates.slice();
+    if (!from && !to) throw new Error("Please choose a date.");
+    if (from && dates.indexOf(from) < 0) throw new Error("That date isn't in this block any more. Press Refresh.");
+    if (from && from < today) throw new Error("That session has already been.");
+    if (to && !isoOk_(to)) throw new Error("Please choose the new date.");
+    if (to && to < today) throw new Error("The new date is in the past.");
+    if (to && dates.indexOf(to) >= 0) throw new Error("There's already a session on that date.");
+    dates = dates.filter(function (d) { return d !== from; }).concat(to ? [to] : []).sort();
+    if (!dates.length) throw new Error("That's the only session in this block, so it can't be cancelled here.");
+    var col = CLUB_HEADERS.indexOf("Session dates (YYYY-MM-DD, comma separated)") + 1, sh = ss_().getSheetByName(TAB.clubs);
+    club.sessions.forEach(function (s) { var cell = sh.getRange(s._row, col); cell.setNumberFormat("@"); cell.setValue(dates.join(", ")); });
+    log_("admin: session date", clubId + ": " + (from || "extra session") + " -> " + (to || "cancelled") + " by " + me);
+    return { ok: true, dates: dates };
+  });
+}
+
+/** Moves one child to the other session on the same day. */
+function api_moveChild(bookingId, child, sessionId) {
+  var me = requireAdmin_();
+  return locked_(function () {
+    var b = rows_(TAB.bookings).filter(function (r) { return str_(r["Booking ID"]) === bookingId; })[0];
+    if (!b || (b["Status"] !== "PAID" && b["Status"] !== "PART REFUNDED")) throw new Error("That booking isn't a paid one.");
+    var k = rows_(TAB.children).filter(function (r) { return str_(r["Booking ID"]) === bookingId && str_(r["Child"]) === String(child); })[0];
+    var s = k && clubRows_().filter(function (r) { return r.clubId === str_(k["Club ID"]) && r.sessionId === sessionId; })[0];
+    if (!s) throw new Error("Child or session not found. Press Refresh.");
+    if (str_(k["Session ID"]) === sessionId) return { ok: true, session: s.sessionName + ", " + s.time };
+    if ((taken_()[s.clubId + "|" + sessionId] || 0) >= s.places) throw new Error(s.sessionName + " is full.");
+    var sh = ss_().getSheetByName(TAB.children);
+    sh.getRange(k._row, sh.getDataRange().getValues()[0].indexOf("Session ID") + 1).setValue(sessionId);
+    log_("admin: child moved", bookingId + " child " + child + ": " + str_(k["Session ID"]) + " -> " + sessionId + " by " + me);
+    return { ok: true, session: s.sessionName + ", " + s.time };
+  });
+}
+
+/** Corrects a school's times, places, ages, prices or address. Dates and the club's name stay as they are. */
+function api_editClub(clubId, f) {
+  var me = requireAdmin_();
+  f = f || {};
+  return locked_(function () {
+    var club = groupClubs_().filter(function (c) { return c.clubId === clubId; })[0];
+    if (!club) throw new Error("Club not found");
+    var venue = cell_(f.venue, 80), address = cell_(f.address, 160), list = checkSessions_(f.sessions), price = checkPrices_(f), taken = taken_();
+    if (venue.length < 2 || address.length < 5) throw new Error("Please give the venue and its address.");
+    if (list.length !== club.sessions.length) throw new Error("Sessions can't be added or removed here.");
+    list.forEach(function (s, i) {
+      var used = taken[clubId + "|" + club.sessions[i].sessionId] || 0;
+      if (s.places < used) throw new Error(club.sessions[i].sessionName + " already has " + used + " children, so it can't have fewer places than that.");
+    });
+    var sh = ss_().getSheetByName(TAB.clubs), at = function (h) { return CLUB_HEADERS.indexOf(h) + 1; };
+    club.sessions.forEach(function (old, i) {
+      var s = list[i];
+      sh.getRange(old._row, at("Time"), 1, 3).setNumberFormat("@");
+      sh.getRange(old._row, at("Venue"), 1, 2).setValues([[venue, address]]);
+      sh.getRange(old._row, at("Time"), 1, 6).setValues([[s.time, s.ages, s.yearGroups.join(", "), s.places, price.price, price.sibling]]);
+    });
+    log_("admin: school changed", clubId + " by " + me);
+    return { ok: true };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Possible hosts: schools to approach, and where each one is up to
+// ---------------------------------------------------------------------------
+
+function hosts_() {
+  return rows_(TAB.hosts).filter(function (r) { return r["ID"]; }).map(function (r) {
+    return { id: str_(r["ID"]), school: str_(r["School"]), town: str_(r["Town or postcode"]), contactName: str_(r["Contact name"]), contactEmail: str_(r["Contact email"]),
+      contactPhone: str_(r["Contact phone"]), coach: str_(r["Coach nearby"]), stage: str_(r["Stage"]), nextOn: str_(r["Next step on"]), notes: str_(r["Notes"]), _row: r._row };
+  });
+}
+function hostsDue_() {
+  var today = isoToday_();
+  return hosts_().filter(function (h) { return h.nextOn && h.nextOn <= today && h.stage !== "Said no"; }).map(function (h) { return { id: h.id, school: h.school, stage: h.stage, nextOn: h.nextOn }; });
+}
+function api_saveHost(h) {
+  var me = requireAdmin_();
+  h = h || {};
+  var school = cell_(h.school, 80), email = String(h.contactEmail || "").trim(), stage = String(h.stage || STAGES[0]), nextOn = String(h.nextOn || "").trim();
+  if (school.length < 2) throw new Error("Please give the school's name.");
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error("That email doesn't look right.");
+  if (STAGES.indexOf(stage) < 0) throw new Error("Please choose where it's up to.");
+  if (nextOn && !isoOk_(nextOn)) throw new Error("That date doesn't look right.");
+  return locked_(function () {
+    var all = hosts_(), old = h.id ? all.filter(function (x) { return x.id === h.id; })[0] : null;
+    if (h.id && !old) throw new Error("That school isn't on the list any more. Press Refresh.");
+    if (!old && all.some(function (x) { return x.school.toLowerCase() === school.replace(/^'/, "").toLowerCase(); })) throw new Error(school + " is already on the list.");
+    var id = old ? old.id : "H" + (1 + all.reduce(function (n, x) { return Math.max(n, Number(x.id.slice(1)) || 0); }, 0));
+    var row = [id, school, cell_(h.town, 60), cell_(h.contactName, 80), cell_(email, 120), cell_(h.contactPhone, 30), cell_(h.coach, 60), stage, nextOn, cell_(h.notes, 1000), new Date()];
+    if (!old) newRow_(TAB.hosts, HOST_HEADERS, HOST_HEADERS.map(function () { return ""; }).fill(id, 0, 1));
+    var sh = ss_().getSheetByName(TAB.hosts), at = old ? old._row : sh.getLastRow();
+    sh.getRange(at, 1, 1, 10).setNumberFormat("@"); // so the Sheet can't change phone numbers or dates
+    sh.getRange(at, 1, 1, row.length).setValues([row]);
+    log_("admin: possible host " + (old ? "changed" : "added"), id + " by " + me);
+    return { ok: true, id: id };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -317,7 +519,8 @@ function details_() {
     if (!r["Club ID"]) return;
     by[str_(r["Club ID"])] = { contactName: str_(r["Contact name"]), contactEmail: str_(r["Contact email"]),
       contactPhone: str_(r["Contact phone"]), coachName: str_(r["Coach name"]), space: str_(r["Where it runs"]),
-      charge: num_(r["School charge per week (£)"]), arrival: str_(r["Arrival and collection"]), notes: str_(r["Notes"]), _row: r._row };
+      charge: num_(r["School charge per week (£)"]), arrival: str_(r["Arrival and collection"]), notes: str_(r["Notes"]),
+      next: str_(r["Next block"]), nextOn: str_(r["Next block changed"]), goTo: str_(r["Families continue at"]), coachCost: num_(r["Coach cost per week (£)"]), _row: r._row };
   });
   return by;
 }
@@ -331,11 +534,14 @@ function checkDetails_(d) {
   if (space && SPACES.indexOf(space) < 0) throw new Error("Please choose where it runs from the list.");
   var charge = String(d.charge == null ? "" : d.charge).trim() === "" ? 0 : Number(d.charge);
   if (!(charge >= 0 && charge <= 500)) throw new Error("The school's charge must be between £0 and £500 a week.");
-  return { contactName: cell_(d.contactName, 80), contactEmail: cell_(email, 120), contactPhone: cell_(d.contactPhone, 30),
+  var coachCost = String(d.coachCost == null ? "" : d.coachCost).trim() === "" ? 0 : Number(d.coachCost);
+  if (!(coachCost >= 0 && coachCost <= 1000)) throw new Error("The coach's pay and travel must be between £0 and £1,000 a week.");
+  return { coachCost: coachCost, contactName: cell_(d.contactName, 80), contactEmail: cell_(email, 120), contactPhone: cell_(d.contactPhone, 30),
     coachName: cell_(d.coachName, 60), space: space, charge: charge, arrival: cell_(d.arrival, 500), notes: cell_(d.notes, 1000) };
 }
 
-function writeDetails_(clubId, d) {
+/** Writes a school's row. The next-block answer is kept unless a new one is given. */
+function writeDetails_(clubId, d, next) {
   var book = ss_(), sh = book.getSheetByName(TAB.details);
   if (!sh) {
     sh = book.insertSheet(TAB.details);
@@ -345,8 +551,11 @@ function writeDetails_(clubId, d) {
   var row = old ? old._row : sh.getLastRow() + 1;
   // Plain text, so the Sheet can't drop the 0 from a phone number. The charge stays a number.
   sh.getRange(row, 1, 1, 6).setNumberFormat("@");
+  sh.getRange(row, 11, 1, 3).setNumberFormat("@");
+  next = next || old || { next: "", nextOn: "", goTo: "" };
   sh.getRange(row, 1, 1, DETAIL_HEADERS.length).setValues([[clubId, d.contactName, d.contactEmail, d.contactPhone,
-    d.coachName, d.space, d.charge, d.arrival, d.notes, new Date()]]);
+    d.coachName, d.space, d.charge, d.arrival, d.notes, new Date(),
+    next.next, next.nextOn, next.goTo, d.coachCost]]);
 }
 
 function api_saveDetails(clubId, d) {
@@ -363,6 +572,64 @@ function api_saveDetails(clubId, d) {
       clubRows_().forEach(function (s) { if (s.clubId === clubId && s.coachEmail !== coachEmail) sh.getRange(s._row, col).setValue(cell_(coachEmail, 120)); });
     }
     log_("admin: school details saved", clubId + " by " + me);
+    return { ok: true };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The next block: ask the school in good time, then set it up, or find the families a new host
+// ---------------------------------------------------------------------------
+
+function isoToday_() { return Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd"); }
+function addDays_(iso, n) { return new Date(new Date(iso + "T12:00:00Z").getTime() + n * 864e5).toISOString().slice(0, 10); }
+
+/** What's left to do about each school's next block. Nothing is listed once the next block is open. */
+function nextBlocks_() {
+  var today = isoToday_(), details = details_(), paid = {}, kids = {};
+  rows_(TAB.bookings).forEach(function (b) { if (b["Mode"] === "live" && (b["Status"] === "PAID" || b["Status"] === "PART REFUNDED")) paid[b["Booking ID"]] = true; });
+  rows_(TAB.children).forEach(function (k) { if (paid[k["Booking ID"]]) kids[str_(k["Club ID"])] = (kids[str_(k["Club ID"])] || 0) + 1; });
+  var clubs = groupClubs_().filter(function (c) { return c.dates.length; }).map(function (c) {
+    var dates = c.dates.slice().sort();
+    return { c: c, first: dates[0], last: dates[dates.length - 1], open: c.sessions.some(function (s) { return s.open; }) };
+  });
+  return clubs.map(function (x) {
+    var d = details[x.c.clubId] || { next: "", nextOn: "", goTo: "" }, after = clubs.filter(function (y) { return y.c.clubId !== x.c.clubId && y.first > x.last; });
+    var later = after.filter(function (y) { return d.goTo ? y.c.clubId === d.goTo : y.c.name.toLowerCase() === x.c.name.toLowerCase(); })
+      .sort(function (a, z) { return a.first < z.first ? -1 : 1; })[0];
+    var from = addDays_(x.last, -ASK_DAYS);
+    if (from < x.first) from = x.first;
+    if (d.next === "Not running" || today > addDays_(x.last, 28) || (later && (later.open || later.first <= today))) return null;
+    if (!later && !d.next && today < from) return null;
+    return { clubId: x.c.clubId, name: x.c.name, venue: x.c.venue, day: x.c.day, last: x.last, children: kids[x.c.clubId] || 0, times: x.c.sessions.map(function (s) { return s.time; }),
+      step: later ? "open" : d.next === "Yes" ? "setup" : d.next === "Can't host" ? "find" : d.next === "Asked" ? "waiting" : "ask",
+      on: d.nextOn, days: d.nextOn ? daysBetween_(d.nextOn, today) : 0, over: today > x.last,
+      contactName: d.contactName || "", contactEmail: d.contactEmail || "", contactPhone: d.contactPhone || "",
+      replyBy: [addDays_(today, 7), addDays_(x.last, -14)].sort()[1],
+      later: later ? { clubId: later.c.clubId, name: later.c.name, first: later.first } : null,
+      options: after.map(function (y) { return { clubId: y.c.clubId, name: y.c.name, venue: y.c.venue, first: y.first }; }) };
+  }).filter(Boolean);
+}
+
+/** Records what the school said. goTo is the block its families are offered instead, when it can't host. */
+function api_setNextBlock(clubId, answer, goTo) {
+  var me = requireAdmin_();
+  answer = String(answer || ""); goTo = String(goTo || "");
+  if (NEXT_STATES.indexOf(answer) < 0) throw new Error("Please choose one of the answers.");
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var clubs = groupClubs_(), club = clubs.filter(function (c) { return c.clubId === clubId; })[0];
+    if (!club) throw new Error("Club not found");
+    if (goTo) {
+      var to = clubs.filter(function (c) { return c.clubId === goTo; })[0];
+      if (answer !== "Can't host" || !to || goTo === clubId || to.dates.slice().sort()[0] <= club.dates.slice().sort().pop()) throw new Error("Please choose a block that starts after this one ends.");
+    }
+    var d = details_()[clubId];
+    writeDetails_(clubId, d ? { coachCost: d.coachCost, contactName: cell_(d.contactName, 80), contactEmail: cell_(d.contactEmail, 120), contactPhone: cell_(d.contactPhone, 30), coachName: cell_(d.coachName, 60),
+      space: d.space, charge: d.charge, arrival: cell_(d.arrival, 500), notes: cell_(d.notes, 1000) } : checkDetails_({}), { next: answer, nextOn: isoToday_(), goTo: goTo });
+    log_("admin: next block", clubId + ": " + (answer || "not asked") + (goTo ? ", families to " + goTo : "") + " by " + me);
     return { ok: true };
   } finally {
     lock.releaseLock();
@@ -490,6 +757,28 @@ function isoOk_(d) {
 
 function weekday_(iso) { return DAYS[new Date(iso + "T12:00:00Z").getUTCDay()]; }
 
+function checkSessions_(list) {
+  var sessionsIn = Array.isArray(list) ? list : [];
+  if (!sessionsIn.length || sessionsIn.length > 4) throw new Error("Please add between 1 and 4 sessions.");
+  return sessionsIn.map(function (s, i) {
+    var time = cell_(s.time, 30), ages = cell_(s.ages, 80);
+    var groups = (Array.isArray(s.yearGroups) ? s.yearGroups : []).filter(function (g) { return YEAR_GROUPS.indexOf(g) >= 0; });
+    var places = Math.floor(Number(s.places));
+    var n = i + 1;
+    if (time.length < 3) throw new Error("Session " + n + ": please give the time, e.g. 3.30–4.10pm.");
+    if (ages.length < 3) throw new Error("Session " + n + ": please say who it's for, e.g. 'For older riders: Reception and Year 1'.");
+    if (!groups.length) throw new Error("Session " + n + ": please tick at least one year group.");
+    if (!(places >= 1 && places <= 60)) throw new Error("Session " + n + ": places must be between 1 and 60.");
+    return { id: "S" + n, name: "Session " + n, time: time, ages: ages, yearGroups: groups, places: places };
+  });
+}
+function checkPrices_(f) {
+  var price = Number(f.price), sibling = Number(f.siblingPrice);
+  if (!(price >= 0 && price <= 50)) throw new Error("The price per session must be between £0 and £50.");
+  if (!(sibling >= 0 && sibling <= price)) throw new Error("The brother/sister price can't be more than the normal price.");
+  return { price: price, sibling: sibling };
+}
+
 /** Checks the new-club form. Returns the cleaned club or throws a message the page shows. */
 function checkNewClub_(f, existingIds, todayIso) {
   f = f || {};
@@ -510,23 +799,7 @@ function checkNewClub_(f, existingIds, todayIso) {
   });
   if (dates[dates.length - 1] < todayIso) throw new Error("The last date is in the past. Please check the year.");
 
-  var sessionsIn = Array.isArray(f.sessions) ? f.sessions : [];
-  if (!sessionsIn.length || sessionsIn.length > 4) throw new Error("Please add between 1 and 4 sessions.");
-  var sessions = sessionsIn.map(function (s, i) {
-    var time = cell_(s.time, 30), ages = cell_(s.ages, 80);
-    var groups = (Array.isArray(s.yearGroups) ? s.yearGroups : []).filter(function (g) { return YEAR_GROUPS.indexOf(g) >= 0; });
-    var places = Math.floor(Number(s.places));
-    var n = i + 1;
-    if (time.length < 3) throw new Error("Session " + n + ": please give the time, e.g. 3.30–4.10pm.");
-    if (ages.length < 3) throw new Error("Session " + n + ": please say who it's for, e.g. 'For older riders: Reception and Year 1'.");
-    if (!groups.length) throw new Error("Session " + n + ": please tick at least one year group.");
-    if (!(places >= 1 && places <= 60)) throw new Error("Session " + n + ": places must be between 1 and 60.");
-    return { id: "S" + n, name: "Session " + n, time: time, ages: ages, yearGroups: groups, places: places };
-  });
-
-  var price = Number(f.price), sibling = Number(f.siblingPrice);
-  if (!(price >= 0 && price <= 50)) throw new Error("The price per session must be between £0 and £50.");
-  if (!(sibling >= 0 && sibling <= price)) throw new Error("The brother/sister price can't be more than the normal price.");
+  var sessions = checkSessions_(f.sessions), prices = checkPrices_(f), price = prices.price, sibling = prices.sibling;
   var coach = String(f.coachEmail || "").trim() || DEFAULT_COACH_EMAIL;
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(coach)) throw new Error("That coach email doesn't look right.");
 
