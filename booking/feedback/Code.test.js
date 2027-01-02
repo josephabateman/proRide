@@ -172,7 +172,7 @@ const FB = "Feedback emails on", RE = "Reminder emails on";
   const parentMail = (t, to) => t.due().find((m) => m.to === to);
   await test("after a session: one answer, saved against that date; a suggestion needs a comment and raises an alert", async () => {
     const t = boot().ready(FB), link = t.link(parentMail(t, "alice@example.com").htmlBody); t.sent.length = 0;
-    const p = await t.open(link); assert.ok(/How did Ella find it/.test(p.text()) && /We missed the session/.test(p.text()) && !p.d.getElementById("quote"));
+    const p = await t.open(link); assert.strictEqual(p.d.querySelector("h1").textContent, "How did Freewheelerz go today?"); assert.ok(/How did Ella find it/.test(p.text()) && /We missed the session/.test(p.text()) && !p.d.getElementById("quote"));
     p.send(); assert.ok(/choose one of the answers/.test(p.text()));
     assert.ok(!/Not for them/.test(p.text()));
     p.pick("answer", "It would be better if…"); assert.strictEqual(p.d.querySelector('label[for="comment"]').textContent, "It would be better if…"); p.send(); assert.ok(/what would make it better/.test(p.text())); p.type("comment", "it was quieter"); p.send(); assert.ok(/Thank you/.test(p.text()));
@@ -191,7 +191,7 @@ const FB = "Feedback emails on", RE = "Reminder emails on";
   const addNext = (t, open) => { const n = t.sheets.Clubs.rows[1].slice(); n[0] = "cot-2027-2"; n[5] = "2027-02-22, 2027-03-01"; n[14] = open; t.sheets.Clubs.rows.push(n); return n; };
   await test("after the last session, next block open: rating, then a way straight to booking; quoting only if ticked", async () => {
     const t = boot("2027-02-08T17:05:00Z").ready(FB); addNext(t, "yes");
-    const p = await t.open(t.link(parentMail(t, "bob@example.com").htmlBody)); t.sent.length = 0; assert.ok(/Can we book Zed and Amy onto the next block/.test(p.text()) && /Monday 22 February/.test(p.text()) && !/tell me when/.test(p.text()));
+    const p = await t.open(t.link(parentMail(t, "bob@example.com").htmlBody)); t.sent.length = 0; assert.strictEqual(p.d.querySelector("h1").textContent, "How was Freewheelerz this term?"); assert.ok(/Can we book Zed and Amy onto the next block/.test(p.text()) && /Monday 22 February/.test(p.text()) && !/tell me when/.test(p.text()));
     p.pick("answer", "5 stars"); p.send(); assert.ok(/tell us about the next block/.test(p.text()));
     p.pick("again", "Yes please"); assert.strictEqual(p.d.getElementById("send").textContent, "Send, then book"); p.type("comment", "Brilliant"); p.send(); const r = rowsOf(t, "Parent feedback")[0];
     assert.deepStrictEqual([r.When, r["Book again"], r["OK to quote"]], ["Last session", "Yes please", "No"]); assert.strictEqual(t.sent.length, 0);

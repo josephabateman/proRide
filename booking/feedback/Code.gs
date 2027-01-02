@@ -413,7 +413,7 @@ function reminder_(c, b, date, i, n) {
 /** Straight after a session: one quick question, or the fuller form after the last one. */
 function ask_(c, b, date, last, url) {
   var id = str_(b["Booking ID"]), link = url + "?b=" + encodeURIComponent(id) + "&s=" + date + "&k=" + token_("parent|" + date + "|" + id);
-  return { to: str_(b["Parent email"]), subject: last ? "How was Freewheelerz?" : "How did Freewheelerz go today?",
+  return { to: str_(b["Parent email"]), subject: last ? "How was Freewheelerz this term?" : "How did Freewheelerz go today?",
     htmlBody: "<p>Hi " + firstName_(b) + ",</p>" + (last
       ? "<p>That was the last session of this block at " + esc_(c.name) + ". Thank you for coming. We'd love to know what you thought. It takes less than a minute.</p>" + button_(link, "Give your feedback")
       : "<p>How did today's session at " + esc_(c.name) + " go? It's one quick question, and it helps us put anything right before next time.</p>" + button_(link, "Tell us how it went")) +

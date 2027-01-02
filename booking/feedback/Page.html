@@ -56,7 +56,7 @@
   }
   function parent() {
     var who = D.kids.length > 1 ? D.kids.slice(0, -1).join(", ") + " and " + D.kids[D.kids.length - 1] : D.kids[0] || "your child";
-    var h = "<h1>" + (D.last ? "How was Freewheelerz?" : "How did it go?") + "</h1><p class=\"muted\">" + esc(D.club) + (D.last ? "" : ", " + esc(D.date)) + "</p>";
+    var h = "<h1>" + (D.last ? "How was Freewheelerz this term?" : "How did Freewheelerz go today?") + "</h1><p class=\"muted\">" + esc(D.club) + (D.last ? "" : ", " + esc(D.date)) + "</p>";
     h += "<fieldset><legend>" + esc(D.last ? "How would you rate the club?" : "How did " + who + " find it?") + "</legend>" + radios("answer", D.answers) + "</fieldset>";
     if (D.last) h += "<fieldset><legend>Can we book " + esc(who) + " onto the next block?</legend><p>Each block builds on the last. Children keep learning new skills, grow in confidence, and enjoy being active and making friends.</p>" +
       (D.next ? "<p><b>The next block starts on " + esc(D.next.starts) + ".</b></p>" : "") + radios("again", D.again) + "</fieldset>";
