@@ -301,6 +301,14 @@ async function test(name, fn) {
     p.type(p.d.getElementById("f-from"), soon(9)); p.click(p.d.querySelector('[data-act="canceldate"]')); await p.until(() => p.d.getElementById("f-message"), "the message"); p.click(p.d.querySelector('[data-act="sendmessage"]')); await p.until(() => /Sent: 5 emails/.test(p.text()), "sent");
     const m = t.state.sent.find((x) => x.to === "head@example.com"); assert.ok(/There's no Freewheelerz at Cottingley/.test(m.htmlBody) && /let the parents and the coach know/.test(m.htmlBody) && !/refund/.test(m.htmlBody));
   });
+  await test("league table: ranked three ways, opens a school and comes back, and the nudge is ready to send", async () => {
+    const t = boot(); seed(t); withMail(t); const C = t.sheets.Clubs.rows, r = C[1].slice(); r[0] = "low-1"; r[1] = "Lowschool"; C.push(r); for (const id of ["cot-2027-1", "low-1"]) t.api("api_saveDetails", id, { coachCost: id === "low-1" ? "10" : "60", contactName: "Mrs Head", contactEmail: "head@example.com" });
+    const p = await open(t); p.click(p.d.querySelector('[data-act="league"]')); const names = () => [...p.d.querySelectorAll("#view article h2")].map((x) => x.textContent); assert.deepStrictEqual(names(), ["1Cottingley", "2Lowschool"]); assert.ok(/more children would cover its costs/.test(p.text()));
+    p.click(p.d.querySelector('[data-act="rank"][data-v="rating"]')); assert.deepStrictEqual(names().map((n) => n[0]), ["–", "–"]); p.click(p.d.querySelector('[data-act="rank"][data-v="profit"]')); assert.ok(p.d.querySelector('[data-act="rank"].on').textContent === "Profit");
+    await p.school("low-1"); assert.ok(/‹ League table/.test(p.text())); p.click(p.d.querySelector('[data-act="home"]')); await p.until(() => p.d.querySelector('[data-act="nudge"]'), "the league table again");
+    p.click(p.d.querySelector('[data-act="nudge"][data-club="low-1"]')); await p.until(() => p.d.getElementById("f-message"), "the email"); const m = p.d.getElementById("f-message").value; assert.ok(/Hi Mrs Head,/.test(m) && /15 places/.test(m) && /\?club=low-1/.test(m) && /Nursery parents/.test(m)); p.click(p.d.querySelector('[data-act="sendnudge"]')); await p.until(() => /Sent to Lowschool/.test(p.text()), "sent"); assert.strictEqual(t.state.sent.length, 1);
+    p.tab("overview"); await p.until(() => /Running now/.test(p.text()), "home");
+  });
   await test("tapping quickly between tabs shows the last one, with no error", async () => {
     const t = boot(); seed(t); const p = await open(t);
     for (const n of ["feedback", "registers", "overview", "bookings"]) p.tab(n);

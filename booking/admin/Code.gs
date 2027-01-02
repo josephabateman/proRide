@@ -169,7 +169,7 @@ function groupClubs_() {
 // Overview
 // ---------------------------------------------------------------------------
 
-function api_overview() { return reading_(overviewRead_); }
+function api_overview() { return reading_(function () { var d = overviewRead_(); d.league = league_(d); return d; }); }
 function overviewRead_() {
   var me = requireAdmin_();
   var now = new Date();
@@ -285,6 +285,86 @@ function bookingsRead_(onlyClub) {
       };
     });
   return { ok: true, bookings: list };
+}
+
+// ---------------------------------------------------------------------------
+// League table: how each school is doing, and what would help it most
+// ---------------------------------------------------------------------------
+
+/**
+ * One line per school, for its current block (or its last one, if none is running). Money is per week, so a
+ * five-week block and a seven-week block can be compared fairly.
+ */
+function league_(home) {
+  var today = isoToday_(), said = feedbackRead_(), details = details_(), by = {}, order = [], emails = {}, price = {}, groups = {};
+  clubRows_().forEach(function (s) {
+    if (price[s.clubId] == null) price[s.clubId] = s.price;
+    s.yearGroups.split(",").forEach(function (g) { g = g.trim(); var l = groups[s.clubId] = groups[s.clubId] || []; if (g && l.indexOf(g) < 0) l.push(g); });
+  });
+  rows_(TAB.bookings).forEach(function (b) {
+    if (b["Mode"] !== "live" || (b["Status"] !== "PAID" && b["Status"] !== "PART REFUNDED")) return;
+    var id = str_(b["Club ID"]); (emails[id] = emails[id] || {})[str_(b["Parent email"]).toLowerCase()] = true;
+  });
+  home.clubs.forEach(function (c) { if (!c.dates.length) return; var k = c.name.toLowerCase(); if (!by[k]) { by[k] = []; order.push(k); } by[k].push(c); });
+  return order.map(function (k) {
+    var blocks = by[k].slice().sort(function (a, z) { return a.dates[0] < z.dates[0] ? -1 : 1; });
+    var live = blocks.filter(function (c) { return c.dates[0] <= today || c.sessions.some(function (s) { return s.open; }) || c.sessions.some(function (s) { return s.children > 0; }); });
+    if (!live.length) return null; // set up but never opened: nothing to judge yet
+    var c = live.filter(function (x) { return x.dates[x.dates.length - 1] >= today; })[0] || live[live.length - 1], i = blocks.indexOf(c), weeks = c.dates.length;
+    var r = { clubId: c.clubId, name: c.name, first: c.dates[0], last: c.dates[weeks - 1], weeks: weeks, children: 0, places: 0, full: true, groups: groups[c.clubId] || [], price: price[c.clubId] || 0,
+      net: c.net, costs: c.costs, left: c.left, week: pounds_(c.left / weeks), blocks: blocks.length, contactEmail: (details[c.clubId] || {}).contactEmail || "", contactName: (details[c.clubId] || {}).contactName || "" };
+    c.sessions.forEach(function (s) { r.children += s.children; r.places += s.places; if (s.left > 0) r.full = false; });
+    var stars = [], loved = 0, weekly = 0, came = 0, due = 0;
+    said.parents.forEach(function (p) {
+      if (p.clubId !== c.clubId) return;
+      var n = Number((/^(\d) star/.exec(p.answer) || [])[1]);
+      if (n) stars.push(n); else if (p.answer !== "We missed the session") { weekly++; if (p.answer === "Loved it") loved++; }
+    });
+    said.reports.forEach(function (x) { if (x.clubId === c.clubId) { came += x.came; due += x.booked; } });
+    r.stars = stars.length ? Math.round(stars.reduce(function (a, b) { return a + b; }, 0) / stars.length * 10) / 10 : 0; r.loved = loved; r.weekly = weekly;
+    r.score = stars.length >= 3 ? r.stars / 5 : weekly >= 3 ? loved / weekly : -1; // too few answers to compare fairly
+    r.came = due ? Math.round(came / due * 100) : -1;
+    var before = i > 0 ? emails[blocks[i - 1].clubId] || {} : {}, was = Object.keys(before);
+    r.stayed = was.filter(function (e) { return (emails[c.clubId] || {})[e]; }).length; r.before = was.length;
+    return advise_(r, today);
+  }).filter(Boolean);
+}
+
+/** A plain verdict and the one or two things that would help most, in order. */
+function advise_(r, today) {
+  var out = [], over = r.last < today, toGo = daysBetween_(today, r.first), share = r.places ? r.children / r.places : 0, spare = r.places - r.children;
+  var short = r.costs > 0 && r.left < 0, need = short && r.price ? Math.ceil(-r.left / (r.price * r.weeks)) : 0, low = r.score >= 0 && r.score < 0.6;
+  if (low) out.push({ do: "read", text: "Parents are lukewarm. Read what they said, and have a word with the coach." });
+  if (r.full) out.push({ do: "grow", text: "It's full, so there may be demand for more. Ask the school and coach about more places or another session." });
+  if (need && !over) out.push({ do: "fill", text: need + " more " + (need === 1 ? "child" : "children") + " would cover its costs." });
+  else if (need) out.push({ do: "", text: "It was " + need + (need === 1 ? " child" : " children") + " short of covering its costs." });
+  else if (share < 0.5 && !over && !r.full) out.push({ do: "fill", text: spare + " places are still free." });
+  if (r.came >= 0 && r.came < 70) out.push({ do: "", text: "Only " + r.came + "% are turning up. Ask the coach why." });
+  if (r.before >= 5 && r.stayed / r.before < 0.4) out.push({ do: "", text: "Only " + r.stayed + " of " + r.before + " families came back from the last block. A friendly message might bring some back." });
+  if (!r.costs) out.push({ do: "costs", text: "Add the coach's pay and the school's charge to see whether it makes money." });
+  r.state = r.full || (share >= 0.6 && !short && !low) ? "well" : toGo > 21 ? "early" : short || low || share < 0.4 ? "push" : "ok";
+  if (r.state === "well" && !out.length) out.push({ do: "", text: "Keep doing what you're doing." });
+  r.advice = out.slice(0, 3);
+  return r;
+}
+
+/** An email to the school's contact (for example, asking them to share the booking link again). m.id stops a double tap sending it twice. */
+function api_mailSchool(m) {
+  var me = requireAdmin_();
+  m = m || {};
+  var id = String(m.id || "").slice(0, 40), subject = cell_(m.subject, 120).replace(/^'/, ""), text = String(m.message || "").replace(/\r/g, "").trim().slice(0, 3000), reply = setting_(REPLY_TO);
+  if (!id || subject.length < 3 || text.length < 20) throw new Error("The email is empty.");
+  if (!reply) throw new Error("The Freewheelerz email address is missing from the Settings tab.");
+  return locked_(function () {
+    var d = details_()[m.clubId];
+    if (!d || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.contactEmail)) throw new Error("Add the school contact's email first, under Contact, notes on the school's page.");
+    if (rows_(TAB.messages).some(function (r) { return str_(r["ID"]) === id; })) return { ok: true, already: true };
+    newRow_(TAB.messages, MESSAGE_HEADERS, [id, new Date(), m.clubId, "The school", cell_(subject, 120), cell_(text, 3000), 1]);
+    MailApp.sendEmail({ to: d.contactEmail, name: "Phil at Freewheelerz", replyTo: reply, subject: subject, htmlBody: text.split(/\n{2,}/).map(function (p) {
+      return "<p>" + esc_(p).replace(/\n/g, "<br>").replace(/https:\/\/\S+/g, function (u) { return '<a href="' + u + '">' + u + "</a>"; }) + "</p>"; }).join("") });
+    log_("admin: school emailed", m.clubId + ": " + subject + " by " + me);
+    return { ok: true, to: d.contactEmail };
+  });
 }
 
 // ---------------------------------------------------------------------------

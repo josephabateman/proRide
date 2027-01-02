@@ -49,6 +49,7 @@
   .bad { border-left:5px solid var(--red); } .good { background:#dff3e8; color:#14532d; border-radius:10px; padding:8px 12px; margin:0 0 12px; } .good summary { color:inherit; }
   button.line { display:block; width:100%; text-align:left; font:inherit; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:8px; cursor:pointer; } button.line > span { display:block; } button.line > span.row { display:flex; } button.line:disabled { opacity:.6; }
   .panel button.line { margin:8px 0 0; } h2.big { font-size:1.4rem; } .tight { margin:0 0 8px; } .cards.three { grid-template-columns:repeat(3,minmax(0,1fr)); } .cards.three .stat { padding:10px; } .cards.three .stat b { font-size:1.25rem; }
+  .place { display:inline-block; min-width:1.5em; color:var(--blue); } .advice { margin:8px 0 0; padding-left:1.2em; } .advice li { margin:2px 0; }
   .todo { border-left:5px solid #fcc310; } .todo h2 { overflow-wrap:anywhere; } .letter-text { white-space:pre-wrap; } summary { cursor:pointer; min-height:32px; color:var(--blue); font-weight:600; }
   a.btn, button.btn { display:inline-block; text-decoration:none; background:var(--blue); color:#fff; border:0; border-radius:10px; padding:10px 14px; font-size:1rem; font-weight:600; cursor:pointer; }
   a.btn.light, button.btn.light { background:#e6eef7; color:var(--blue); }
@@ -275,7 +276,11 @@
       return '<button class="line" type="button" data-act="edithost" data-id="' + esc(x.id) + '"><span class="row"><b>' + esc(x.school) + "</b>" + chip(x.stage.toUpperCase(), "amber") + '</span><span class="muted">Due ' + esc(longDate(x.nextOn)) + "</span></button>"; }).join("") + "</article>";
     var today = d.now.slice(0, 10), all = d.clubs.filter(function (c) { return c.dates.length; }), left = 0, costs = 0;
     d.clubs.forEach(function (c) { if (c.net > 0) { left += c.left; costs += c.costs; } }); // a block nobody has booked yet doesn't count against the rest
-    h += '<div class="cards three">' + stat(t.children, "Children booked") + stat(short(t.net), "Income received") + stat(costs ? (left < 0 ? "−" : "") + short(Math.abs(left)) : "–", "Left after costs") + "</div>";
+    h += '<div class="cards three">' + stat(t.children, "Children booked") + stat(short(t.net), "Income received") + stat(costs ? (left < 0 ? "−" : "") + short(Math.abs(left)) : "–", "Left after costs") + '</div><p class="muted tight">All clubs so far, before Stripe fees</p>';
+    if (d.league.length) {
+      var well = d.league.filter(function (r) { return r.state === "well"; }).length, push = d.league.filter(function (r) { return r.state === "push"; }).length;
+      h += '<button class="line" type="button" data-act="league"><b>League table ›</b><span class="muted" style="display:block">How each school is doing, and where to put your effort</span><span style="display:block;margin-top:6px">' + (well ? chip(well + " WORKING WELL", "green") + " " : "") + (push ? chip(push + (push === 1 ? " NEEDS" : " NEED") + " A PUSH", "amber") : "") + '</span></button>';
+    }
     if (t.testBookings) h += '<div class="banner info">' + t.testBookings + " test booking" + (t.testBookings === 1 ? " is" : "s are") + " in the Sheet and not counted in the money above.</div>";
     function isOpen(c) { return c.sessions.some(function (s) { return s.open; }); }
     var now = all.filter(function (c) { return !finished(c, today) && (isOpen(c) || c.dates[0] <= today); }), ready = d.clubs.filter(function (c) { return now.indexOf(c) < 0 && !finished(c, today); }), past = d.clubs.filter(function (c) { return finished(c, today); });
@@ -302,6 +307,49 @@
         '<span class="muted">' + esc([x.start ? "Hoping to start: " + x.start : "", x.town, x.nextOn && x.stage !== "Said no" ? "follow up " + shortDate(x.nextOn) : ""].filter(Boolean).join(" · ") || "Tap to add details") + "</span></button>";
     }
   }
+  // ---- league table --------------------------------------------------------------------------
+  var STATE = { well: ["WORKING WELL", "green"], ok: ["DOING OK", "blue"], push: ["NEEDS A PUSH", "amber"], early: ["EARLY DAYS", ""] };
+  var RANK = [["children", "Children"], ["profit", "Profit"], ["rating", "Rating"]];
+  function pounds(n) { return (n < 0 ? "−" : "") + short(Math.round(Math.abs(n))); }
+  function rating(r) { return r.stars && r.score >= 0 ? r.stars + " ★" : r.score >= 0 ? Math.round(r.loved / r.weekly * 100) + "% loved it" : "Too few answers"; }
+  function viewLeague() {
+    var d = state.overview, by = state.rank || "children", none = -1e9;
+    var value = { children: function (r) { return r.children + r.children / (r.places || 1) / 100; }, profit: function (r) { return r.costs ? r.week : none; }, rating: function (r) { return r.score < 0 ? none : r.score; } }[by];
+    var list = d.league.slice().sort(function (a, z) { return value(z) - value(a) || (a.name < z.name ? -1 : 1); });
+    var h = '<button class="btn light" type="button" data-act="home">‹ All schools</button>' + banner() + '<h2 class="big" style="margin-top:12px">League table</h2><p class="muted tight">Each school\'s current block, or its last one. Profit is per week, before Stripe fees, so long and short blocks compare fairly.</p>';
+    h += '<div class="filters">' + RANK.map(function (x) { return '<button type="button" data-act="rank" data-v="' + x[0] + '" class="' + (x[0] === by ? "on" : "") + '">' + x[1] + "</button>"; }).join("") + "</div>";
+    return h + list.map(function (r, i) {
+      var out = value(r) === none, fact = function (key, text) { return key === by ? "<b>" + text + "</b>" : text; };
+      return '<article class="panel"><div class="row"><h2><span class="place">' + (out ? "–" : i + 1) + "</span>" + esc(r.name) + "</h2>" + chip(STATE[r.state][0], STATE[r.state][1]) + "</div>" +
+        '<div class="bar' + (r.full ? " full" : "") + '"><span style="width:' + (r.places ? Math.min(100, Math.round(r.children / r.places * 100)) : 0) + '%"></span></div>' +
+        "<div>" + fact("children", r.children + " of " + r.places + " children") + " · " + fact("profit", r.costs ? pounds(r.week) + " a week" : "no costs yet") + " · " + fact("rating", esc(rating(r))) + "</div>" +
+        (r.before ? '<div class="muted">' + r.stayed + " of " + r.before + " families came back from the last block</div>" : "") +
+        (r.advice.length ? '<ul class="advice">' + r.advice.map(function (a) { return "<li>" + esc(a.text) + "</li>"; }).join("") + "</ul>" : "") +
+        '<div class="actions">' + (r.advice.some(function (a) { return a.do === "fill"; }) ? '<button class="btn" type="button" data-act="nudge" data-club="' + esc(r.clubId) + '">Ask the school to share it again</button>' : "") +
+        '<button class="btn light" type="button" data-act="openschool" data-club="' + esc(r.clubId) + '">Open</button></div></article>';
+    }).join("") + (list.length < 3 ? '<p class="muted">This gets more useful once you have three or more schools to compare.</p>' : "");
+  }
+  /** The ready-written email asking a school to put the booking link out again. */
+  function nudgeEmail(r) {
+    var spare = r.places - r.children, started = r.first <= state.overview.now.slice(0, 10), who = r.groups.length > 1 ? r.groups.slice(0, -1).join(", ") + " and " + r.groups[r.groups.length - 1] : r.groups[0] || "";
+    return { subject: "Freewheelerz at " + r.name + ": places still available", message: "Hi" + (r.contactName ? " " + r.contactName.split(",")[0] : "") + ",\n\n" +
+      "We still have " + spare + (spare === 1 ? " place" : " places") + " at Freewheelerz at " + r.name + (started ? "." : ", which starts on " + longDate(r.first) + ".") + " Could you share the booking link with " + (who ? who + " " : "") + "parents again, perhaps in your newsletter or parent app?\n\n" + bookingLink(r.clubId) +
+      "\n\nA reminder from school makes a real difference, so thank you for your help.\n\nPhil\nFreewheelerz\nwww.proridecoaching.co.uk" };
+  }
+  function viewNudge() {
+    var f = state.form;
+    return banner() + "<h2>Ask " + esc(f.name) + " to share it again</h2>" + (f.to ? '<p class="muted">Goes to ' + esc(f.to) + ". Change anything you like first.</p>" : '<p class="warn">There\'s no email saved for this school. Add one under Contact, notes on its page, or copy this.</p>') +
+      field("Subject", "subject", f.subject) + '<label for="f-message">Email</label><textarea id="f-message" data-f="message" rows="14">' + esc(f.message) + '</textarea><div class="actions">' + (f.to ? '<button class="btn" type="button" data-act="sendnudge">Send it</button>' : "") +
+      '<button class="btn light" type="button" data-act="copynudge">Copy it</button><button class="btn light" type="button" data-act="backtoclubs">Cancel</button></div>';
+  }
+  function sendNudge(el) {
+    var f = state.form;
+    if (!window.confirm("Send this to " + f.to + " now?")) return;
+    el.disabled = true; el.textContent = "Sending…";
+    call("api_mailSchool", { id: f.id, clubId: f.clubId, subject: f.subject, message: f.message }).then(function (r) { say("ok", r.already ? "That's already been sent." : "Sent to " + f.name + "."); return done_(); })
+      .catch(function (e) { say("err", errText(e)); render(); window.scrollTo(0, 0); });
+  }
+
   /** Whole pounds without the pence, so they fit on one line. */
   function short(n) { return money(n).replace(".00", ""); }
   function stat(v, label) { return '<div class="stat"><b>' + esc(v) + "</b><span>" + esc(label) + "</span></div>"; }
@@ -315,7 +363,7 @@
     f.sessions.forEach(function (s) { places += s.places; used += s.children; });
     var paid = d.bookings.filter(function (b) { return b.mode === "live" && (b.status === "PAID" || b.status === "PART REFUNDED"); });
     var stars = d.parents.map(function (p) { return Number((/^(\d) star/.exec(p.answer) || [])[1]) || 0; }).filter(Boolean), weekly = d.parents.filter(function (p) { return !/star/.test(p.answer) && p.answer !== "We missed the session"; }), loved = weekly.filter(function (p) { return p.answer === "Loved it"; }).length;
-    var h = '<button class="btn light" type="button" data-act="home">‹ All schools</button>' + banner() + '<div class="row" style="margin-top:12px"><h2 class="big">' + esc(c.name) + "</h2>" + (finished(c, today) ? chip("FINISHED") : anyOpen ? chip("OPEN FOR BOOKING", "green") : chip("CLOSED")) + "</div>" +
+    var h = '<button class="btn light" type="button" data-act="home">‹ ' + (state.league ? "League table" : "All schools") + "</button>" + banner() + '<div class="row" style="margin-top:12px"><h2 class="big">' + esc(c.name) + "</h2>" + (finished(c, today) ? chip("FINISHED") : anyOpen ? chip("OPEN FOR BOOKING", "green") : chip("CLOSED")) + "</div>" +
       '<p class="muted tight">' + esc(c.venue) + "<br>" + esc(c.day) + "s: " + esc(dateList_(c.dates)) + (next ? "<br>Next session: <b>" + esc(longDate(next)) + "</b>" + (at ? " (week " + Math.min(c.dates.length, c.dates.indexOf(next) + 1) + " of " + c.dates.length + ")" : "") : "") + "</p>";
     if (d.next) h += nextCard(d.next);
     h += '<div class="cards">' + stat(used + " of " + places, "Children booked") + stat(short(f.net), "Income received" + (f.refunded ? " (after " + short(f.refunded) + " refunded)" : "")) +
@@ -439,7 +487,7 @@
   // ---- clubs --------------------------------------------------------------------------------
   function bookingLink(id) { return "https://proridecoaching.co.uk/freewheelerz/book/?club=" + encodeURIComponent(id); }
   function viewClubs() {
-    var step = { details: viewDetailsForm, message: viewMessage, dates: viewDates, editclub: viewEditClub, host: viewHost }[state.formStep];
+    var step = { details: viewDetailsForm, message: viewMessage, dates: viewDates, editclub: viewEditClub, host: viewHost, nudge: viewNudge }[state.formStep];
     if (step) return step();
     if (state.formStep !== "list") return viewForm();
     return "";
@@ -713,7 +761,7 @@
   // ---- rendering and events -----------------------------------------------------------------
   function render() {
     var v = document.getElementById("view");
-    if (state.tab === "overview") v.innerHTML = viewOverview();
+    if (state.tab === "overview") v.innerHTML = state.league ? viewLeague() : viewOverview();
     else if (state.tab === "school") v.innerHTML = viewSchool();
     else if (state.tab === "bookings") v.innerHTML = viewBookings();
     else if (state.tab === "registers") v.innerHTML = viewRegisters();
@@ -728,7 +776,7 @@
 
   document.getElementById("tabs").addEventListener("click", function (e) {
     var b = e.target.closest("button"); if (!b) return;
-    say(null); if (b.getAttribute("data-tab") === "overview") state.schoolId = ""; state.back = ""; state.formStep = "list"; state.form = null;
+    say(null); if (b.getAttribute("data-tab") === "overview") { state.schoolId = ""; state.league = false; } state.back = ""; state.formStep = "list"; state.form = null;
     go(b.getAttribute("data-tab"));
   });
   document.getElementById("refresh").addEventListener("click", function () {
@@ -779,7 +827,13 @@
     else if (act === "setemails") { setEmails(el); }
     else if (act === "dealt") { setDealt(el); }
     else if (act === "gofeedback") { say(null); go("feedback", true); window.scrollTo(0, 0); }
-    else if (act === "home") { state.schoolId = ""; say(null); go("overview"); window.scrollTo(0, 0); }
+    else if (act === "league") { state.league = true; say(null); render(); window.scrollTo(0, 0); }
+    else if (act === "rank") { state.rank = el.getAttribute("data-v"); render(); }
+    else if (act === "nudge") { var low = state.overview.league.filter(function (r) { return r.clubId === el.getAttribute("data-club"); })[0], mailText = nudgeEmail(low);
+      openPanel_(el, "nudge", function () { return { id: "n" + Date.now() + Math.random().toString(36).slice(2, 8), clubId: low.clubId, name: low.name, to: emailOk(low.contactEmail) ? low.contactEmail : "", subject: mailText.subject, message: mailText.message }; }); }
+    else if (act === "sendnudge") { sendNudge(el); }
+    else if (act === "copynudge") { copyText(state.form.subject + "\n\n" + state.form.message, "Email"); }
+    else if (act === "home") { state.league = state.tab === "school" && state.league; state.schoolId = ""; say(null); go("overview"); window.scrollTo(0, 0); }
     else if (act === "openschool") { state.schoolId = el.getAttribute("data-club"); say(null); go("school", true); window.scrollTo(0, 0); }
     else if (act === "openregister") { state.regClub = el.getAttribute("data-club"); state.regDate = ""; say(null); go("registers"); window.scrollTo(0, 0); }
     else if (act === "message") { openPanel_(el, "message", function (c) { var b = el.getAttribute("data-booking"); return newMessage(c, b ? { bookingId: b, who: el.getAttribute("data-name") } : null); }); }

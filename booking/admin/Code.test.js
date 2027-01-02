@@ -4,7 +4,7 @@
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
-const { boot, seed, BOOKING_HEADERS, DAY, now } = require("./harness");
+const { boot, seed, BOOKING_HEADERS, DAY, now, emptySheet } = require("./harness");
 
 const iso = (s) => new Date(s);
 // The nth Wednesday that is at least three weeks away (new clubs must end in the future).
@@ -325,9 +325,28 @@ test("possible hosts: added once, updated in place, due ones shown, and a phone 
 test("money: what's left after the coach and the school's charge, for every week of the block", () => {
   const t = boot(); seed(t); t.api("api_saveDetails", "cot-2027-1", { charge: "10", coachCost: "60" }); const c = t.api("api_overview").clubs[0]; assert.strictEqual(c.costs, 70 * c.dates.length); assert.strictEqual(c.left, c.net - c.costs);
 });
+test("league table: fair per-week profit, a plain verdict, and the one thing that would help", () => {
+  const t = boot(); seed(t); const C = t.sheets.Clubs.rows, B = t.sheets.Bookings.rows, K = t.sheets.Children.rows, bh = B[0], kh = K[0]; C.length = B.length = K.length = 1;
+  const school = (id, name, kids, from, weeks, places, more = {}) => { const r = ["", "", "V", "A", "Monday", "", "S1", "Session 1", "3.30–4.10pm", "x", "Nursery, Reception", places, 8, 7, more.open || "yes", "c@example.com"]; r[0] = id; r[1] = name; r[5] = Array.from({ length: weeks }, (_, i) => inDays(from + i * 7)).join(", "); C.push(r);
+    for (let i = 0; i < kids; i++) { const b = bh.map(() => ""), k = kh.map(() => ""), bid = "FW-" + id.toUpperCase().replace("-", "") + i, put = (row, h, o) => Object.entries(o).forEach(([c, v]) => { row[h.indexOf(c)] = v; }); put(b, bh, { "Booking ID": bid, Status: "PAID", "Club ID": id, "Parent name": "P", "Parent email": (more.family || name) + i + "@example.com", "Total (£)": 8 * weeks, Mode: "live", Created: new Date() }); put(k, kh, { "Booking ID": bid, Child: 1, "Club ID": id, "Session ID": "S1", "First name": "K", "Price (£)": 8 * weeks }); B.push(b); K.push(k); }
+    if (more.cost !== 0) t.api("api_saveDetails", id, { coachCost: String(more.cost || 60), contactEmail: "head@example.com", contactName: "Mrs Head" }); };
+  school("good-1", "Good", 12, -7, 5, 15); school("weak-1", "Weak", 3, 5, 6, 15); school("full-1", "Full", 10, -7, 5, 10); school("far-1", "Far", 1, 60, 5, 15); school("free-1", "Nocost", 9, -7, 5, 15, { cost: 0 }); school("old-1", "Back", 6, -60, 5, 15); school("old-2", "Back", 2, 3, 5, 15); school("shut-1", "Shut", 0, 30, 5, 15, { open: "no" });
+  const L = Object.fromEntries(t.api("api_overview").league.map((r) => [r.name, plain(r)])); assert.ok(!L.Shut, "never opened: not ranked");
+  assert.deepStrictEqual([L.Good.state, L.Good.week, L.Good.children], ["well", 36, 12]); assert.deepStrictEqual([L.Weak.state, L.Weak.week], ["push", -36]); assert.ok(/^5 more children would cover its costs/.test(L.Weak.advice[0].text)); assert.strictEqual(3 + 5 >= 60 / 8, true);
+  assert.strictEqual(L.Full.state, "well"); assert.ok(/It's full/.test(L.Full.advice[0].text)); assert.strictEqual(L.Far.state, "early"); assert.ok(L.Nocost.advice.some((a) => a.do === "costs")); assert.deepStrictEqual([L.Back.clubId, L.Back.blocks, L.Back.stayed, L.Back.before], ["old-2", 2, 2, 6]); assert.ok(L.Back.advice.some((a) => /Only 2 of 6 families came back/.test(a.text)));
+});
+test("league table: lukewarm parents and children not turning up are pointed out; a few answers aren't enough to judge", () => {
+  const t = boot(); seed(t); runs(t, -7, 0, 7); const P = ["Sent", "Club ID", "Club", "Booking ID", "Parent", "Session date", "When", "Answer", "Book again", "Comment", "Please get in touch", "OK to quote", "Dealt with"], say = (...a) => { t.sheets["Parent feedback"] = emptySheet(); t.sheets["Parent feedback"].rows.push(P, ...a.map((x, i) => [new Date(), "cot-2027-1", "Cottingley", "FW-" + i, "P", inDays(-7), "", x, "", "", "No", "No", ""])); return plain(t.api("api_overview").league[0]); };
+  assert.strictEqual(say("It was OK", "It was OK").score, -1); let r = say("It was OK", "It was OK", "Loved it", "We missed the session"); assert.strictEqual(r.state, "push"); assert.ok(/lukewarm/.test(r.advice[0].text)); r = say("5 stars", "4 stars", "5 stars"); assert.strictEqual(r.stars, 4.7); assert.ok(!r.advice.some((a) => /lukewarm/.test(a.text)));
+  t.sheets["Coach reports"] = emptySheet(); t.sheets["Coach reports"].rows.push(["Sent", "Club ID", "Club", "Date", "Coach", "Came", "Booked", "Absent", "How it went", "Support or session change", "Accident or concern", "Accident details", "For next week", "Dealt with"], [new Date(), "cot-2027-1", "Cottingley", inDays(-7), "K", "2", "5", "", "Good", "", "No", "", "", ""]); assert.ok(plain(t.api("api_overview").league[0]).advice.some((a) => /Only 40% are turning up/.test(a.text)));
+});
+test("asking a school to share the link: one email to the school, once, with a working link", () => {
+  const t = ready(boot()); seed(t); const m = { id: "n1", clubId: "cot-2027-1", subject: "Places", message: "Hi <b>there</b>,\n\nhttps://proridecoaching.co.uk/freewheelerz/book/?club=cot-2027-1\n\nThanks" }; assert.throws(() => t.api("api_mailSchool", m), /Add the school contact's email/);
+  t.api("api_saveDetails", "cot-2027-1", { contactEmail: "head@example.com" }); t.api("api_mailSchool", m); assert.strictEqual(t.api("api_mailSchool", m).already, true); assert.deepStrictEqual(t.state.sent.map((x) => x.to), ["head@example.com"]); assert.ok(/<a href="https:\/\/proridecoaching\.co\.uk\/freewheelerz\/book\/\?club=cot-2027-1">/.test(t.state.sent[0].htmlBody) && /&lt;b&gt;/.test(t.state.sent[0].htmlBody));
+});
 test("only an allowed person can use the new functions", () => {
   const t = boot({ email: "stranger@example.com" }); seed(t);
-  for (const [n, ...a] of [["api_saveDetails", "cot-2027-1", {}], ["api_feedback"], ["api_setEmails", "feedback", false], ["api_setDealt", "report", "x", true], ["api_setNextBlock", "cot-2027-1", "Yes", ""], ["api_message", {}], ["api_changeDate", "cot-2027-1", "", ""], ["api_moveChild", "FW-A", "1", "S2"], ["api_editClub", "cot-2027-1", {}], ["api_saveHost", {}]]) assert.throws(() => t.api(n, ...a), /Not allowed/, n);
+  for (const [n, ...a] of [["api_saveDetails", "cot-2027-1", {}], ["api_feedback"], ["api_setEmails", "feedback", false], ["api_setDealt", "report", "x", true], ["api_setNextBlock", "cot-2027-1", "Yes", ""], ["api_message", {}], ["api_mailSchool", {}], ["api_changeDate", "cot-2027-1", "", ""], ["api_moveChild", "FW-A", "1", "S2"], ["api_editClub", "cot-2027-1", {}], ["api_saveHost", {}]]) assert.throws(() => t.api(n, ...a), /Not allowed/, n);
 });
 
 // ---- the page itself --------------------------------------------------------------------------
