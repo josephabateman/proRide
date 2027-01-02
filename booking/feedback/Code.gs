@@ -45,9 +45,11 @@ var FIRST_HOUR = 9, LAST_HOUR = 20; // emails only go between 9am and 9pm
 var KEEP_QUOTA = 30;      // leave this many of the day's emails for booking confirmations
 
 var WENT = ["Good", "OK", "Poor"];
-var ANSWERS = ["Loved it", "It was OK", "Not for them", "We missed it"];
+var BETTER = "It would be better if…"; // the admin app looks for this wording too
+var ANSWERS = ["Loved it", "It was OK", BETTER, "We missed the session"];
 var STARS = ["5 stars", "4 stars", "3 stars", "2 stars", "1 star"];
-var AGAIN = ["Yes", "Maybe", "No"];
+var TELL_ME = "Yes please, tell me when booking opens"; // offered when the next block isn't open yet
+var REBOOK = ["Yes please", "Maybe, I'll decide later", "Not this time"];
 
 var PAGE_HTML = "__PAGE_HTML__";
 
@@ -227,9 +229,17 @@ function parentLink_(p) {
 function parentPage_(p) {
   var l = parentLink_(p);
   if (!l) return { kind: "bad" };
+  var next = l.last ? nextLink_(l.club) : null;
   return { kind: "parent", b: p.b, s: p.s, k: p.k, last: l.last, club: l.club.name, date: niceDate_(l.date), kids: kidsOf_(l.booking).map(function (k) { return str_(k["First name"]); }),
-    answers: l.last ? STARS : ANSWERS, again: AGAIN };
+    answers: l.last ? STARS : ANSWERS, better: BETTER, again: again_(next), next: next };
 }
+function again_(next) { return [next ? REBOOK[0] : TELL_ME].concat(REBOOK.slice(1)); }
+/** Where to book the same school's next block, or null if it isn't open yet. */
+function nextLink_(club) {
+  var next = nextBlock_(clubs_(), club);
+  return next ? { url: bookingUrl_(next), starts: niceDate_(next.dates[0]) } : null;
+}
+function bookingUrl_(c) { return "https://proridecoaching.co.uk/freewheelerz/book/?club=" + encodeURIComponent(c.clubId); }
 function kidsOf_(booking) {
   return rows_(TAB.children).filter(function (k) { return str_(k["Booking ID"]) === str_(booking["Booking ID"]); });
 }
@@ -280,7 +290,9 @@ function sendParentFeedback(p) {
   if (!l) throw new Error("This link has expired. Please email us instead.");
   var answer = String(p.answer || ""), again = l.last ? String(p.again || "") : "";
   if ((l.last ? STARS : ANSWERS).indexOf(answer) < 0) throw new Error(l.last ? "Please choose a star rating." : "Please choose one of the answers.");
-  if (l.last && AGAIN.indexOf(again) < 0) throw new Error("Please say whether you'd book again.");
+  // Either "yes" is fine, in case booking opened or closed while they had the form open.
+  if (l.last && REBOOK.concat(TELL_ME).indexOf(again) < 0) throw new Error("Please tell us about the next block.");
+  if (answer === BETTER && cell_(p.comment, 1500).length < 3) throw new Error("Please tell us what would make it better.");
   var id = str_(l.booking["Booking ID"]), parent = str_(l.booking["Parent name"]), comment = cell_(p.comment, 1500);
   withLock_(function () {
     put_(TAB.parents, PARENT_HEADERS, function (r) { return str_(r["Booking ID"]) === id && str_(r["Session date"]) === l.date; },
@@ -288,13 +300,11 @@ function sendParentFeedback(p) {
         p.contact === true ? "Yes" : "No", l.last && p.quote === true ? "Yes" : "No", ""]);
     if (p.stop === true && !sentKeys_()["stop " + id]) tab_(TAB.sent, SENT_HEADERS).appendRow(["stop " + id, new Date()]);
   });
-  var unhappy = answer === "Not for them" || answer === "2 stars" || answer === "1 star";
-  if (p.contact === true || unhappy) alert_((p.contact === true ? "A parent would like a reply: " : "A parent wasn't happy: ") + l.club.name,
-    "<p><b>" + esc_(parent) + "</b> (" + esc_(str_(l.booking["Parent email"])) + ", " + esc_(str_(l.booking["Parent mobile"])) + ") answered <b>" + esc_(answer) + "</b>.</p>" +
+  var low = answer === "2 stars" || answer === "1 star";
+  if (p.contact === true || low || answer === BETTER) alert_((p.contact === true ? "A parent would like a reply: " : low ? "A parent wasn't happy: " : "A parent has a suggestion: ") + l.club.name,
+    "<p><b>" + esc_(parent) + "</b> (" + esc_(str_(l.booking["Parent email"])) + ", " + esc_(str_(l.booking["Parent mobile"])) + ") answered <b>" + esc_(answer) + "</b></p>" +
     (comment ? "<p>" + esc_(comment) + "</p>" : ""));
-  // The next block is mentioned on the thank-you screen, never in an email: the privacy notice promises no marketing emails.
-  var next = l.last ? nextBlock_(clubs_(), l.club) : null;
-  return { ok: true, next: next ? { url: "https://proridecoaching.co.uk/freewheelerz/book/?club=" + encodeURIComponent(next.clubId), starts: niceDate_(next.dates[0]) } : null };
+  return { ok: true, next: l.last && again !== "Not this time" ? nextLink_(l.club) : null };
 }
 
 /** Alerts go to the Freewheelerz inbox only. They are also shown at the top of the admin app's Feedback tab. */
@@ -344,8 +354,8 @@ function sendDue_(today, hour) {
     mail.name = "Freewheelerz"; mail.replyTo = reply;
     try { MailApp.sendEmail(mail); count++; } catch (err) { log_("feedback: email not sent", id + " " + err); }
   }
-  var paid = paid_();
-  clubs_().forEach(function (c) {
+  var paid = paid_(), all = clubs_();
+  all.forEach(function (c) {
     var mine = paid.filter(function (b) { return str_(b["Club ID"]) === c.clubId; }), n = c.dates.length;
     c.dates.forEach(function (d, i) {
       // Two days before, or the day before if that run was missed.
@@ -367,6 +377,19 @@ function sendDue_(today, hour) {
       });
     });
   });
+  // Booking has opened for a next block: one email each, and only to parents who asked to be told.
+  // Nobody else is emailed about it, because the privacy notice promises no marketing emails.
+  if (feedback) rows_(TAB.parents).forEach(function (r) {
+    if (str_(r["Book again"]) !== TELL_ME) return;
+    var c = all.filter(function (x) { return x.clubId === str_(r["Club ID"]); })[0], next = c && nextBlock_(all, c);
+    var b = paid.filter(function (x) { return str_(x["Booking ID"]) === str_(r["Booking ID"]); })[0];
+    if (!b || !next || next.dates[0] <= today) return;
+    var to = str_(b["Parent email"]).toLowerCase();
+    if (paid.some(function (x) { return str_(x["Club ID"]) === next.clubId && str_(x["Parent email"]).toLowerCase() === to; })) return; // already booked
+    send("nextblock " + next.clubId + " " + str_(b["Booking ID"]), { to: str_(b["Parent email"]), subject: "Booking is open for the next Freewheelerz block",
+      htmlBody: "<p>Hi " + firstName_(b) + ",</p><p>You asked us to tell you when booking opened for the next block at " + esc_(c.name) + ". It's open now, and starts on <b>" + esc_(niceDate_(next.dates[0])) + "</b>.</p>" +
+        button_(bookingUrl_(next), "Book the next block") + "<p>Any questions, just reply to this email.</p><p>Thanks,<br>Freewheelerz</p>" });
+  });
   if (count) log_("feedback: emails sent", count + " on " + today);
   return count;
 }
@@ -379,10 +402,10 @@ function reminder_(c, b, date, i, n) {
   c.sessions.forEach(function (s) { times[s.id] = s.time; });
   return { to: str_(b["Parent email"]), subject: "Freewheelerz reminder: " + day,
     htmlBody: "<p>Hi " + firstName_(b) + ",</p><p>" + (i === 0 ? "We're looking forward to the first Freewheelerz session on " : i === n - 1 ? "Just a reminder that the last session of this block is on " : "Just a reminder that the next Freewheelerz session is on ") +
-      "<b>" + esc_(day) + "</b>.</p><ul>" + kidsOf_(b).map(function (k) {
-        return "<li><b>" + esc_(str_(k["First name"])) + "</b>: " + esc_(times[str_(k["Session ID"])] || "") + "</li>"; }).join("") + "</ul>" +
-      "<p><b>Where:</b> " + esc_([c.venue, c.address].filter(Boolean).join(", ")) + "</p>" +
-      "<p><b>What to wear:</b> comfortable clothes and trainers" + (/outdoors/i.test(c.space) ? ", with a warm layer as we'll be outside" : "") + ". We bring the bikes and helmets.</p>" +
+      "<b>" + esc_(day) + "</b>. Here are the details:</p><ul>" + kidsOf_(b).map(function (k) {
+        return "<li><b>" + esc_((str_(k["First name"]) + " " + str_(k["Surname"])).trim()) + ":</b> " + esc_(times[str_(k["Session ID"])] || "") + "</li>"; }).join("") +
+      "<li><b>Where:</b> " + esc_([c.venue, c.address].filter(Boolean).join(", ")) + "</li>" +
+      "<li><b>What to wear:</b> comfortable clothes and trainers" + (/outdoors/i.test(c.space) ? ", with a warm layer as we'll be outside" : "") + ". We bring the bikes and helmets.</li></ul>" +
       (i === 0 ? "<p>Please stay for this first session, so we can make sure your child settles. After that, it's up to you.</p>" : "") +
       "<p>Can't make it, or has anything changed with your child's health or needs? Just reply to this email.</p><p>See you there,<br>Freewheelerz</p>" };
 }

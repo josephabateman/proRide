@@ -83,7 +83,7 @@ const FB = "Feedback emails on", RE = "Reminder emails on";
   });
   await test("a reminder says who, when, where and what to wear, and the first asks parents to stay", () => {
     const t = boot("2027-01-09T10:00:00Z").ready(RE), h = t.due().find((x) => x.to === "alice@example.com").htmlBody;
-    assert.ok(/<b>Ella<\/b>: 3\.30–4\.10pm/.test(h) && /Cottingley Village Primary School, Cottingley Moor Road/.test(h) && /trainers/.test(h) && /stay for this first session/.test(h) && !/outside/.test(h));
+    assert.ok(/Here are the details:/.test(h) && /<b>Ella Smith:<\/b> 3\.30–4\.10pm/.test(h) && /Cottingley Village Primary School, Cottingley Moor Road/.test(h) && /trainers/.test(h) && /stay for this first session/.test(h) && !/outside/.test(h));
     t.state.now = "2027-01-16T10:00:00Z"; assert.ok(!/stay for this first/.test(t.due()[0].htmlBody));
     t.state.now = "2027-02-06T10:00:00Z"; assert.ok(/last session of this block/.test(t.due()[0].htmlBody));
   });
@@ -170,13 +170,14 @@ const FB = "Feedback emails on", RE = "Reminder emails on";
 
   // ---- parents' form
   const parentMail = (t, to) => t.due().find((m) => m.to === to);
-  await test("after a session: one answer, saved against that date; an unhappy parent raises an alert", async () => {
+  await test("after a session: one answer, saved against that date; a suggestion needs a comment and raises an alert", async () => {
     const t = boot().ready(FB), link = t.link(parentMail(t, "alice@example.com").htmlBody); t.sent.length = 0;
-    const p = await t.open(link); assert.ok(/How did Ella find it/.test(p.text()) && /We missed it/.test(p.text()) && !p.d.getElementById("quote"));
+    const p = await t.open(link); assert.ok(/How did Ella find it/.test(p.text()) && /We missed the session/.test(p.text()) && !p.d.getElementById("quote"));
     p.send(); assert.ok(/choose one of the answers/.test(p.text()));
-    p.pick("answer", "Not for them"); p.type("comment", "Too noisy"); p.send(); assert.ok(/Thank you/.test(p.text()));
-    const r = rowsOf(t, "Parent feedback"); assert.deepStrictEqual([r[0]["Booking ID"], r[0]["Session date"], r[0].When, r[0].Answer, r[0].Comment], ["FW-A", "2027-01-11", "Session 1 of 5", "Not for them", "Too noisy"]);
-    assert.ok(/wasn't happy/.test(t.sent[0].subject) && t.sent[0].to === "club@example.com");
+    assert.ok(!/Not for them/.test(p.text()));
+    p.pick("answer", "It would be better if…"); assert.strictEqual(p.d.querySelector('label[for="comment"]').textContent, "It would be better if…"); p.send(); assert.ok(/what would make it better/.test(p.text())); p.type("comment", "it was quieter"); p.send(); assert.ok(/Thank you/.test(p.text()));
+    const r = rowsOf(t, "Parent feedback"); assert.deepStrictEqual([r[0]["Booking ID"], r[0]["Session date"], r[0].When, r[0].Answer, r[0].Comment], ["FW-A", "2027-01-11", "Session 1 of 5", "It would be better if…", "it was quieter"]);
+    assert.ok(/has a suggestion/.test(t.sent[0].subject) && t.sent[0].to === "club@example.com");
   });
   await test("each week is kept separately; answering the same week again replaces it", async () => {
     const t = boot().ready(FB), one = t.link(parentMail(t, "bob@example.com").htmlBody); t.state.now = "2027-01-18T17:05:00Z"; const two = t.link(parentMail(t, "bob@example.com").htmlBody);
@@ -187,12 +188,25 @@ const FB = "Feedback emails on", RE = "Reminder emails on";
     const t = boot().ready(FB, RE), p = await t.open(t.link(parentMail(t, "bob@example.com").htmlBody)); p.pick("answer", "Loved it"); p.d.getElementById("stop").click(); p.send();
     t.state.now = "2027-01-16T10:00:00Z"; assert.ok(parentMail(t, "bob@example.com")); t.state.now = "2027-01-18T17:05:00Z"; assert.ok(!parentMail(t, "bob@example.com"));
   });
-  await test("after the last session: rating, book again, quoting only if ticked, and the next block on the thank-you screen", async () => {
-    const t = boot("2027-02-08T17:05:00Z").ready(FB); const next = t.sheets.Clubs.rows[1].slice(); next[0] = "cot-2027-2"; next[5] = "2027-02-22, 2027-03-01"; next[14] = "yes"; t.sheets.Clubs.rows.push(next);
-    const p = await t.open(t.link(parentMail(t, "bob@example.com").htmlBody)); t.sent.length = 0; p.pick("answer", "5 stars"); p.send(); assert.ok(/book again/.test(p.text()));
-    p.pick("again", "Yes"); p.type("comment", "Brilliant"); p.send(); const r = rowsOf(t, "Parent feedback")[0];
-    assert.deepStrictEqual([r.When, r["Book again"], r["OK to quote"]], ["Last session", "Yes", "No"]); assert.strictEqual(t.sent.length, 0);
-    assert.ok(/Monday 22 February/.test(p.text()) && /club=cot-2027-2$/.test(p.d.querySelector("#fb a").href));
+  const addNext = (t, open) => { const n = t.sheets.Clubs.rows[1].slice(); n[0] = "cot-2027-2"; n[5] = "2027-02-22, 2027-03-01"; n[14] = open; t.sheets.Clubs.rows.push(n); return n; };
+  await test("after the last session, next block open: rating, then a way straight to booking; quoting only if ticked", async () => {
+    const t = boot("2027-02-08T17:05:00Z").ready(FB); addNext(t, "yes");
+    const p = await t.open(t.link(parentMail(t, "bob@example.com").htmlBody)); t.sent.length = 0; assert.ok(/Can we book Zed and Amy onto the next block/.test(p.text()) && /Monday 22 February/.test(p.text()) && !/tell me when/.test(p.text()));
+    p.pick("answer", "5 stars"); p.send(); assert.ok(/tell us about the next block/.test(p.text()));
+    p.pick("again", "Yes please"); assert.strictEqual(p.d.getElementById("send").textContent, "Send, then book"); p.type("comment", "Brilliant"); p.send(); const r = rowsOf(t, "Parent feedback")[0];
+    assert.deepStrictEqual([r.When, r["Book again"], r["OK to quote"]], ["Last session", "Yes please", "No"]); assert.strictEqual(t.sent.length, 0);
+    assert.ok(/One last step/.test(p.text()) && /club=cot-2027-2$/.test(p.d.querySelector("#fb a.go").href));
+    t.state.now = "2027-02-09T10:00:00Z"; assert.strictEqual(t.due().length, 0, "no email about it: they didn't ask for one");
+  });
+  await test("next block not open yet: parents can ask to be told, and only they get one email when it opens", async () => {
+    const t = boot("2027-02-08T17:05:00Z").ready(FB), row = addNext(t, "no"), mail = t.due();
+    for (const [to, say] of [["bob@example.com", "Yes please, tell me when booking opens"], ["alice@example.com", "Not this time"], ["hal@example.com", "Yes please, tell me when booking opens"]]) {
+      const p = await t.open(t.link(mail.find((m) => m.to === to).htmlBody)); p.pick("answer", "4 stars"); p.pick("again", say); p.send(); assert.strictEqual(/We'll email you as soon as/.test(p.text()), /^Yes/.test(say)); assert.ok(!p.d.querySelector("#fb a.go"));
+    }
+    t.state.now = "2027-02-09T10:00:00Z"; assert.strictEqual(t.due().length, 0, "not while it's closed"); row[14] = "yes";
+    const h = t.sheets.Bookings.rows[0], again = t.sheets.Bookings.rows.find((r) => r[h.indexOf("Parent email")] === "hal@example.com").slice(); again[0] = "FW-HAL2"; again[h.indexOf("Club ID")] = "cot-2027-2"; t.sheets.Bookings.rows.push(again);
+    const m = t.due(); assert.deepStrictEqual(m.map((x) => x.to), ["bob@example.com"], "not Alice, who said no, nor Hal, who has already booked"); assert.ok(/club=cot-2027-2/.test(m[0].htmlBody) && /You asked us to tell you/.test(m[0].htmlBody));
+    assert.strictEqual(t.due().length, 0, "once only");
   });
   await test("one parent's link can't open or answer for another booking or date", () => {
     const t = boot().ready(FB), l = t.link(parentMail(t, "alice@example.com").htmlBody);
@@ -209,7 +223,7 @@ const FB = "Feedback emails on", RE = "Reminder emails on";
     let f = a.api("api_feedback"); assert.strictEqual(f.missing.length, 1); assert.strictEqual(f.ready, true);
     assert.deepStrictEqual(Object.fromEntries(new URL(f.missing[0].link).searchParams), t.link(mail.find((m) => m.to === "coach@example.com").htmlBody));
     let p = await t.open(t.link(mail.find((m) => m.to === "coach@example.com").htmlBody)); p.type("coach", "Kate"); p.pick("went", "Good"); p.pick("accident", "Yes"); p.type("accnotes", "Grazed knee"); p.send();
-    p = await t.open(t.link(mail.find((m) => m.to === "alice@example.com").htmlBody)); p.pick("answer", "1 star"); p.pick("again", "No"); p.d.getElementById("contact").click(); p.send(); join();
+    p = await t.open(t.link(mail.find((m) => m.to === "alice@example.com").htmlBody)); p.pick("answer", "1 star"); p.pick("again", "Not this time"); p.d.getElementById("contact").click(); p.send(); join();
     f = a.api("api_feedback"); assert.strictEqual(f.missing.length, 0); assert.ok(f.reports[0].look && f.reports[0].accidentNotes === "Grazed knee" && f.parents[0].look && f.parents[0].contact);
     assert.strictEqual(a.api("api_overview").lookAt, 2); a.api("api_setDealt", "report", f.reports[0].key, true); a.api("api_setDealt", "parent", f.parents[0].key, true);
     assert.strictEqual(a.api("api_overview").lookAt, 0); assert.ok(a.api("api_feedback").parents[0].dealt);

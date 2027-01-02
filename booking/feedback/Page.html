@@ -12,13 +12,14 @@
   .fb h1 { font-size:1.4rem; margin:8px 0 2px; } .fb p { margin:6px 0; }
   .fb .muted { color:#5d6b7a; font-size:.95rem; }
   .fb fieldset { border:1px solid #dde3ea; border-radius:12px; background:#fff; padding:12px 14px 14px; margin:14px 0 0; min-width:0; }
-  .fb legend { font-weight:700; padding:0 4px; }
+  .fb legend { float:left; width:100%; font-weight:700; padding:0 0 2px; } .fb legend + * { clear:both; }
   .fb label.pick { display:flex; gap:12px; align-items:center; min-height:46px; padding:6px 10px; border:1px solid #dde3ea; border-radius:10px; margin-top:8px; }
   .fb label.pick input { width:22px; height:22px; margin:0; flex:none; }
   .fb label.text { display:block; font-weight:600; margin:10px 0 4px; }
   .fb input[type=text], .fb textarea { width:100%; font:inherit; padding:10px; border:1px solid #8d9aa8; border-radius:10px; background:#fff; color:inherit; }
   .fb textarea { min-height:84px; }
   .fb button { width:100%; margin-top:18px; font:inherit; font-weight:700; color:#fff; background:#1d6fb8; border:0; border-radius:12px; padding:14px; cursor:pointer; }
+  .fb a.go { display:block; margin-top:12px; text-align:center; text-decoration:none; font-weight:700; color:#fff; background:#1d6fb8; border-radius:12px; padding:14px; }
   .fb button:disabled { opacity:.5; }
   .fb .err { background:#fbe3e0; color:#7d1f15; border-radius:10px; padding:10px 12px; margin-top:14px; }
   .fb .ok { background:#dff3e8; color:#14532d; border-radius:12px; padding:18px; }
@@ -54,10 +55,11 @@
     return h + foot("Send report");
   }
   function parent() {
-    var who = D.kids.length === 1 ? D.kids[0] : "your children";
+    var who = D.kids.length > 1 ? D.kids.slice(0, -1).join(", ") + " and " + D.kids[D.kids.length - 1] : D.kids[0] || "your child";
     var h = "<h1>" + (D.last ? "How was Freewheelerz?" : "How did it go?") + "</h1><p class=\"muted\">" + esc(D.club) + (D.last ? "" : ", " + esc(D.date)) + "</p>";
     h += "<fieldset><legend>" + esc(D.last ? "How would you rate the club?" : "How did " + who + " find it?") + "</legend>" + radios("answer", D.answers) + "</fieldset>";
-    if (D.last) h += "<fieldset><legend>Would you book again?</legend>" + radios("again", D.again) + "</fieldset>";
+    if (D.last) h += "<fieldset><legend>Can we book " + esc(who) + " onto the next block?</legend><p>Each block builds on the last. Children keep learning new skills, grow in confidence, and enjoy being active and making friends.</p>" +
+      (D.next ? "<p><b>The next block starts on " + esc(D.next.starts) + ".</b></p>" : "") + radios("again", D.again) + "</fieldset>";
     h += "<fieldset><legend>Anything to add?</legend>" + area("comment", D.last ? "What did you like, and what could be better?" : "Anything we should know or change?") +
       '<label class="pick"><input type="checkbox" id="contact"> Please get in touch with me</label>' +
       (D.last ? '<label class="pick"><input type="checkbox" id="quote"> You can use my comment in publicity, without my name or my child\'s</label>'
@@ -81,9 +83,11 @@
     var b = root.querySelector("#send");
     b.disabled = true; root.querySelector("#err").innerHTML = "";
     google.script.run.withSuccessHandler(function (r) {
-      var next = r && r.next;
+      var next = r && r.next, yes = /^Yes/.test(p.again || "");
       root.innerHTML = '<div class="ok"><h1>Thank you</h1><p>' + (D.kind === "coach" ? "Your report has been sent." : "Your feedback has been sent. It really helps.") + "</p></div>" +
-        (next ? '<fieldset><legend>Coming again?</legend><p>Booking is open for the next block, which starts on ' + esc(next.starts) + '.</p><p><a href="' + esc(next.url) + '">Book the next block</a></p></fieldset>' : "");
+        (next ? "<fieldset><legend>" + (yes ? "One last step" : "Whenever you're ready") + "</legend><p>The next block starts on " + esc(next.starts) + ". Places are limited, so they go to whoever books first.</p>" +
+          '<a class="go" href="' + esc(next.url) + '">Book the next block</a></fieldset>'
+          : yes ? '<p>We\'ll email you as soon as booking opens for the next block.</p>' : "");
       window.scrollTo(0, 0);
     }).withFailureHandler(function (e) {
       b.disabled = false; fail(String((e && e.message) || e).replace(/^(Uncaught )?Error:\s*/, ""));
@@ -94,7 +98,15 @@
   else if (D.kind === "parent") root.innerHTML = parent();
   else { root.innerHTML = '<h1>This link isn\'t working</h1><p>It may have expired. Please email <a href="mailto:freewheelerzclub@gmail.com">freewheelerzclub@gmail.com</a>.</p>'; return; }
   root.querySelector("#send").addEventListener("click", send);
-  root.addEventListener("change", function (e) { if (e.target.name === "accident") root.querySelector("#acc").hidden = e.target.value !== "Yes"; });
+  root.addEventListener("change", function (e) {
+    if (e.target.name === "accident") root.querySelector("#acc").hidden = e.target.value !== "Yes";
+    if (e.target.name === "answer" && !D.last) { // "It would be better if…" turns the box below into the rest of the sentence
+      var better = e.target.value === D.better;
+      root.querySelector('label[for="comment"]').textContent = better ? D.better : "Anything we should know or change?";
+      if (better) root.querySelector("#comment").focus();
+    }
+    if (e.target.name === "again") root.querySelector("#send").textContent = D.next && /^Yes/.test(e.target.value) ? "Send, then book" : "Send";
+  });
 })();
 </script>
 </body>

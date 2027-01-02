@@ -411,10 +411,10 @@ function api_feedback() {
 
 function daysBetween_(a, b) { return Math.round((new Date(b + "T12:00:00Z") - new Date(a + "T12:00:00Z")) / 864e5); }
 
-/** What needs Phil to do something: accidents, unhappy parents and parents who asked for a reply. */
+/** What needs Phil to look at it: accidents, suggestions, low ratings and parents who asked for a reply. */
 function reportNeedsLook_(r) { return yes_(r["Accident or concern"]) || str_(r["How it went"]) === "Poor"; }
 function parentNeedsLook_(r) {
-  return yes_(r["Please get in touch"]) || ["Not for them", "2 stars", "1 star"].indexOf(str_(r["Answer"])) >= 0;
+  return yes_(r["Please get in touch"]) || ["It would be better if…", "2 stars", "1 star"].indexOf(str_(r["Answer"])) >= 0;
 }
 function toLookAt_() {
   return rows_(TAB.reports).filter(function (r) { return r["Club ID"] && reportNeedsLook_(r) && !yes_(r["Dealt with"]); }).length +

@@ -449,8 +449,8 @@
       (r.next ? "<p><b>For next week:</b> " + esc(r.next) + "</p>" : "") + (r.look ? '<div class="actions">' + dealtButton("report", r) + "</div>" : "") + "</article>";
   }
   function parentCard(p) {
-    return '<article class="panel"><div class="row"><h2>' + esc(p.answer) + "</h2>" + (p.dealt ? chip("DEALT WITH", "green") : p.contact ? chip("WANTS A REPLY", "red") : p.look ? chip("UNHAPPY", "red") : p.quote ? chip("OK TO QUOTE", "green") : "") + "</div>" +
-      '<div class="muted">' + esc(p.parent) + " · " + esc(p.club) + " · " + esc(p.which) + (p.date ? ", " + esc(dateText(p.date)) : "") + (p.again ? " · book again: " + esc(p.again) : "") + "</div>" +
+    return '<article class="panel"><div class="row"><h2>' + esc(p.answer) + "</h2>" + (p.dealt ? chip("DEALT WITH", "green") : p.contact ? chip("WANTS A REPLY", "red") : /stars?$/.test(p.answer) && p.look ? chip("LOW RATING", "red") : p.look ? chip("SUGGESTION", "amber") : p.quote ? chip("OK TO QUOTE", "green") : "") + "</div>" +
+      '<div class="muted">' + esc(p.parent) + " · " + esc(p.club) + " · " + esc(p.which) + (p.date ? ", " + esc(dateText(p.date)) : "") + (p.again ? " · next block: " + esc(p.again) : "") + "</div>" +
       (p.comment ? "<p>" + esc(p.comment) + "</p>" : "") +
       '<div class="actions"><button class="btn light" type="button" data-act="gobooking" data-id="' + esc(p.ref) + '">See their booking</button>' + dealtButton("parent", p) + "</div></article>";
   }
