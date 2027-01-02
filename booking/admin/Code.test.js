@@ -294,7 +294,7 @@ test("messages: one session, one booking, or a test to Phil only", () => {
 });
 test("messages: refused when empty, when there aren't enough emails left today, or with nobody to send to; a failure is reported", () => {
   const t = ready(boot()); seed(t); for (const bad of [{ subject: "" }, { message: "Hi" }, { id: "" }, { clubId: "x" }, { bookingId: "FW-C" }, { bookingId: "FW-G" }]) assert.throws(() => t.api("api_message", msg(bad)));
-  t.state.mail.quota = 2; assert.throws(() => t.api("api_message", msg()), /only let 2 more/); assert.strictEqual(t.state.sent.length, 0); assert.ok(!t.sheets["Messages sent"]); t.state.mail.quota = 90;
+  t.state.mail.quota = 12; assert.throws(() => t.api("api_message", msg()), /only let 2 more/); assert.strictEqual(t.state.sent.length, 0); assert.ok(!t.sheets["Messages sent"]); t.state.mail.quota = 90;
   const h = t.sheets.Bookings.rows[0].indexOf("Parent email"); t.sheets.Bookings.rows.find((r) => r[0] === "FW-A")[h] = "bounce@example.com"; assert.deepStrictEqual(plain(t.api("api_message", msg())), { ok: true, sent: 2, failed: ["bounce@example.com"] });
   assert.throws(() => { const u = boot(); seed(u); u.api("api_message", msg()); }, /Settings/);
 });

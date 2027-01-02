@@ -21,7 +21,7 @@
 // Settings
 // ---------------------------------------------------------------------------
 
-var TAB = { clubs: "Clubs", bookings: "Bookings", children: "Children", settings: "Settings", log: "Log" };
+var TAB = { clubs: "Clubs", bookings: "Bookings", children: "Children", settings: "Settings", log: "Log", checks: "Checks" };
 var HOLD_MINUTES = 32;          // places are held while the parent pays: a little longer than
                                 // Stripe's payment page (31 min), so a late payment never finds its place gone
 var STRIPE_EXPIRY_MINUTES = 31; // Stripe's minimum is 30 minutes from creation
@@ -87,6 +87,7 @@ function setup() {
   ScriptApp.newTrigger("everyFiveMinutes").timeBased().everyMinutes(5).create();
   ScriptApp.newTrigger("sendTodaysRegisters").timeBased().atHour(Number(setting_("Register email time (hour, 0-23)")) || 7)
     .everyDays(1).inTimezone(TZ).create();
+  ScriptApp.newTrigger("checkPayments").timeBased().everyHours(1).create();
 
   log_("setup", "Tabs checked and timed jobs created");
   return "Set-up done";
@@ -521,6 +522,50 @@ function everyFiveMinutes() {
   }
   // 3. Refunds made in the Stripe dashboard since the last check.
   checkRefunds_();
+  // 4. Tell the health check this job got to the end. If it stops, the Freewheelerz app says so.
+  check_("Bookings job", true, "");
+}
+
+/**
+ * Every hour: compares a week of Stripe payments with the Bookings tab, both ways round.
+ * A payment that was missed is put right here (the parent gets their confirmation); anything else is
+ * written to the Checks tab, which the Freewheelerz app and the daily alert email read.
+ */
+function checkPayments() {
+  if (!PropertiesService.getScriptProperties().getProperty("STRIPE_SECRET_KEY")) return;
+  var since = Math.floor(Date.now() / 1000) - 7 * 86400, problems = [], fixed = [], paid = {}, after = "", page = 0, res;
+  do {
+    res = stripe_("get", "/v1/checkout/sessions?limit=100&created[gte]=" + since + (after ? "&starting_after=" + encodeURIComponent(after) : ""));
+    (res.data || []).forEach(function (s) {
+      after = s.id;
+      var id = (s.metadata && s.metadata.booking_id) || s.client_reference_id;
+      if (!/^FW-/.test(String(id || "")) || s.payment_status !== "paid") return; // not a Freewheelerz payment, or not paid
+      paid[id] = true;
+      var b = findBooking_("Booking ID", id), amount = (s.amount_total || 0) / 100;
+      if (!b) { problems.push("Stripe has taken £" + amount.toFixed(2) + " for booking " + id + ", but it isn't in the Bookings tab."); return; }
+      if (["HELD", "EXPIRED", "CANCELLED"].indexOf(b.data["Status"]) >= 0) {
+        var now = applyCheckoutSession_(s);
+        if (now && now.status === "PAID") fixed.push(id); else problems.push("Booking " + id + " is paid in Stripe but not marked as paid.");
+      } else if (Math.abs(Number(b.data["Total (£)"]) - amount) > 0.004) {
+        problems.push("Booking " + id + " says £" + Number(b.data["Total (£)"]).toFixed(2) + " but Stripe took £" + amount.toFixed(2) + ".");
+      }
+    });
+  } while (res.has_more && after && ++page < 20);
+  var from = Date.now() - 6 * 86400000, mode = stripeMode_();
+  rows_(TAB.bookings).forEach(function (r) {
+    if ((r["Status"] === "PAID" || r["Status"] === "PART REFUNDED") && r["Mode"] === mode && r["Stripe checkout"] && new Date(r["Paid at"]).getTime() > from && !paid[r["Booking ID"]])
+      problems.push("Booking " + r["Booking ID"] + " is marked as paid, but Stripe has no payment for it.");
+  });
+  fixed.forEach(function (id) { log_("payment recovered " + id, "Paid in Stripe but missed at the time. Now marked as paid and confirmed."); });
+  check_("Payments check", !problems.length, problems.join(" "));
+}
+
+/** Writes one line on the Checks tab: what ran, when, and whether all was well. */
+function check_(name, ok, details) {
+  var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(TAB.checks);
+  if (!sh) { sh = ss.insertSheet(TAB.checks); sh.getRange(1, 1, 1, 4).setValues([["Check", "Last run", "OK", "Details"]]); }
+  var old = rows_(TAB.checks).filter(function (r) { return r["Check"] === name; })[0];
+  sh.getRange(old ? old._row : sh.getLastRow() + 1, 1, 1, 4).setValues([[name, new Date(), ok ? "Yes" : "No", String(details || "").slice(0, 5000)]]);
 }
 
 function releaseExpiredHolds_() {
@@ -592,9 +637,18 @@ function sendTodaysRegisters() {
     });
     html += "<p style='color:#555;font-size:12px'>This register contains children's personal and medical information. " +
       "Please don't forward it, and delete it after the session.</p>";
-    MailApp.sendEmail({ to: first.coachEmail, subject: "Freewheelerz register: " + first.clubName + ", " + longDate_(today) +
-      " (" + total + " children)", htmlBody: html, name: "Freewheelerz" });
-    log_("register sent", first.clubName + " " + today + " to " + first.coachEmail);
+    // One coach's email failing mustn't stop the others getting theirs. The health check looks for the
+    // "register sent" line and alerts Phil if it's missing.
+    for (var attempt = 1; attempt <= 2; attempt++) {
+      try {
+        MailApp.sendEmail({ to: first.coachEmail, subject: "Freewheelerz register: " + first.clubName + ", " + longDate_(today) +
+          " (" + total + " children)", htmlBody: html, name: "Freewheelerz" });
+        log_("register sent", first.clubName + " " + today + " to " + first.coachEmail);
+        break;
+      } catch (err) {
+        log_("register FAILED", first.clubName + " " + today + ": " + String(err && err.message || err));
+      }
+    }
   });
 }
 

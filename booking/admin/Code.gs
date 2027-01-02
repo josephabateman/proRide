@@ -17,7 +17,7 @@
 
 var SHEET_ID = "1XjNM_hzAm9aJA5EVox-aH2Sohfow6nhSncJImuUabc0";
 var TAB = { clubs: "Clubs", bookings: "Bookings", children: "Children", settings: "Settings", log: "Log",
-  details: "School details", reports: "Coach reports", parents: "Parent feedback", messages: "Messages sent", hosts: "Possible hosts" };
+  details: "School details", reports: "Coach reports", parents: "Parent feedback", messages: "Messages sent", hosts: "Possible hosts", checks: "Checks" };
 var MESSAGE_HEADERS = ["ID", "Sent", "Club ID", "To", "Subject", "Message", "Emails"];
 var HOST_HEADERS = ["ID", "School", "Town or postcode", "Contact name", "Contact email", "Contact phone", "Coach nearby", "Stage", "Next step on", "Notes", "Updated"];
 var STAGES = ["To contact", "Contacted", "Interested", "Agreed", "Said no"];
@@ -35,9 +35,9 @@ var CLUB_HEADERS = [
 // Kept in their own tab, never read by the booking system or shown to parents.
 var DETAIL_HEADERS = ["Club ID", "Contact name", "Contact email", "Contact phone", "Coach name", "Where it runs",
   "School charge per week (£)", "Arrival and collection", "Notes", "Updated",
-  "Next block", "Next block changed", "Families continue at", "Coach cost per week (£)"];
+  "Next block", "Next block changed", "Families continue at", "Coach cost per week (£)", "School's message"];
 // What the school has said about its next block. The reminders and feedback app reads these too.
-var NEXT_STATES = ["", "Asked", "Yes", "Can't host", "Not running"];
+var NEXT_STATES = ["", "Emailed", "Asked", "Yes", "Can't host", "Not running"];
 var ASK_DAYS = 21; // ask the school three weeks before the block's last session (same in the feedback app)
 var SPACES = ["Indoors", "Outdoors", "Outdoors, indoors if wet"];
 // Shared with the feedback app (booking/feedback), which creates the link key and address when it is set up.
@@ -104,7 +104,11 @@ function requireAdmin_() {
 
 function ss_() { return SpreadsheetApp.openById(SHEET_ID); }
 
-function rows_(tabName) {
+// Screens that only read remember each tab, so they stay quick with lots of schools.
+var READ_ = null;
+function reading_(fn) { READ_ = {}; try { return fn(); } finally { READ_ = null; } }
+function rows_(name) { return READ_ ? READ_[name] || (READ_[name] = readRows_(name)) : readRows_(name); }
+function readRows_(tabName) {
   var sh = ss_().getSheetByName(tabName);
   if (!sh || sh.getLastRow() < 1) return [];
   var values = sh.getDataRange().getValues();
@@ -165,7 +169,8 @@ function groupClubs_() {
 // Overview
 // ---------------------------------------------------------------------------
 
-function api_overview() {
+function api_overview() { return reading_(overviewRead_); }
+function overviewRead_() {
   var me = requireAdmin_();
   var now = new Date();
   var bookings = rows_(TAB.bookings), children = rows_(TAB.children);
@@ -235,14 +240,15 @@ function api_overview() {
   return { ok: true, user: me, now: stamp_(now),
     totals: { paidBookings: paidBookings, children: liveChildren, taken: pounds_(taken), refunded: pounds_(refunded),
       net: pounds_(taken - refunded), testBookings: test.length },
-    lookAt: toLookAt_(), nextBlocks: nextBlocks_(), hostsDue: hostsDue_(), clubs: clubs, recent: recent };
+    lookAt: toLookAt_(), health: health_(), nextBlocks: nextBlocks_(), hostsDue: hostsDue_(), clubs: clubs, recent: recent };
 }
 
 // ---------------------------------------------------------------------------
 // Bookings
 // ---------------------------------------------------------------------------
 
-function api_bookings() {
+function api_bookings() { return reading_(bookingsRead_); }
+function bookingsRead_() {
   requireAdmin_();
   var kidsBy = {};
   rows_(TAB.children).forEach(function (c) {
@@ -313,7 +319,8 @@ function api_register(clubId) {
 // Clubs: list, open/close, add a new one
 // ---------------------------------------------------------------------------
 
-function api_clubs() {
+function api_clubs() { return reading_(clubsRead_); }
+function clubsRead_() {
   requireAdmin_();
   var details = details_();
   return { ok: true, today: Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd"), yearGroups: YEAR_GROUPS, days: DAYS,
@@ -382,15 +389,18 @@ function api_message(m) {
     var to = m.test ? [{ email: reply, first: "Phil" }] : recipients_(club.clubId, String(m.sessionId || ""), String(m.bookingId || ""));
     if (!to.length) throw new Error("There's nobody to send it to yet.");
     if (!m.test && m.coach === true && club.coachEmail) to.push({ email: club.coachEmail, first: ((details_()[club.clubId] || {}).coachName || "").split(" ")[0] });
-    var left = MailApp.getRemainingDailyQuota();
-    if (to.length > left) throw new Error("Google will only let " + left + " more emails go out today, and this needs " + to.length + ". Please try again tomorrow, or ring them.");
-    var html = text.split(/\n{2,}/).map(function (p) { return "<p>" + esc_(p).replace(/\n/g, "<br>") + "</p>"; }).join("");
+    // The school gets its own short note (not the parents' wording), so it hears about changes at the same time.
+    var d = details_()[club.clubId], school = String(m.school || "").trim().slice(0, 1000);
+    if (!m.test && school && d && d.contactEmail) to.push({ email: d.contactEmail, first: d.contactName.split(",")[0], text: school });
+    var left = MailApp.getRemainingDailyQuota() - 10; // always leave some for booking confirmations
+    if (to.length > left) throw new Error("Google will only let " + Math.max(0, left) + " more emails go out today, and this needs " + to.length + ". Please try again tomorrow, or ring them.");
+    var html = function (t) { return t.split(/\n{2,}/).map(function (p) { return "<p>" + esc_(p).replace(/\n/g, "<br>") + "</p>"; }).join(""); };
     if (!m.test) newRow_(TAB.messages, MESSAGE_HEADERS, [id, new Date(), club.clubId, m.bookingId ? "Booking " + cell_(m.bookingId, 20) : m.sessionId ? cell_(m.sessionId, 10) : "Everyone", cell_(subject, 120), cell_(text, 4000), to.length]);
     var failed = [];
     to.forEach(function (t) {
       try {
         MailApp.sendEmail({ to: t.email, name: "Freewheelerz", replyTo: reply, subject: (m.test ? "TEST: " : "") + subject,
-          htmlBody: "<p>Hi" + (t.first ? " " + esc_(t.first) : "") + ",</p>" + html + "<p>Thanks,<br>Freewheelerz</p>" });
+          htmlBody: "<p>Hi" + (t.first ? " " + esc_(t.first) : "") + ",</p>" + html(t.text || text) + "<p>Thanks,<br>Freewheelerz</p>" });
       } catch (e) { failed.push(t.email); }
     });
     log_("admin: message " + (m.test ? "tested" : "sent"), club.clubId + ": " + subject + " (" + (to.length - failed.length) + " emails) by " + me);
@@ -520,7 +530,7 @@ function details_() {
     by[str_(r["Club ID"])] = { contactName: str_(r["Contact name"]), contactEmail: str_(r["Contact email"]),
       contactPhone: str_(r["Contact phone"]), coachName: str_(r["Coach name"]), space: str_(r["Where it runs"]),
       charge: num_(r["School charge per week (£)"]), arrival: str_(r["Arrival and collection"]), notes: str_(r["Notes"]),
-      next: str_(r["Next block"]), nextOn: str_(r["Next block changed"]), goTo: str_(r["Families continue at"]), coachCost: num_(r["Coach cost per week (£)"]), _row: r._row };
+      next: str_(r["Next block"]), nextOn: str_(r["Next block changed"]), goTo: str_(r["Families continue at"]), coachCost: num_(r["Coach cost per week (£)"]), said: str_(r["School's message"]), _row: r._row };
   });
   return by;
 }
@@ -552,10 +562,10 @@ function writeDetails_(clubId, d, next) {
   // Plain text, so the Sheet can't drop the 0 from a phone number. The charge stays a number.
   sh.getRange(row, 1, 1, 6).setNumberFormat("@");
   sh.getRange(row, 11, 1, 3).setNumberFormat("@");
-  next = next || old || { next: "", nextOn: "", goTo: "" };
+  next = next || old || { next: "", nextOn: "", goTo: "", said: "" };
   sh.getRange(row, 1, 1, DETAIL_HEADERS.length).setValues([[clubId, d.contactName, d.contactEmail, d.contactPhone,
     d.coachName, d.space, d.charge, d.arrival, d.notes, new Date(),
-    next.next, next.nextOn, next.goTo, d.coachCost]]);
+    next.next, next.nextOn, next.goTo, d.coachCost, cell_(next.said, 1000)]]);
 }
 
 function api_saveDetails(clubId, d) {
@@ -603,13 +613,33 @@ function nextBlocks_() {
     if (d.next === "Not running" || today > addDays_(x.last, 28) || (later && (later.open || later.first <= today))) return null;
     if (!later && !d.next && today < from) return null;
     return { clubId: x.c.clubId, name: x.c.name, venue: x.c.venue, day: x.c.day, last: x.last, children: kids[x.c.clubId] || 0, times: x.c.sessions.map(function (s) { return s.time; }),
-      step: later ? "open" : d.next === "Yes" ? "setup" : d.next === "Can't host" ? "find" : d.next === "Asked" ? "waiting" : "ask",
-      on: d.nextOn, days: d.nextOn ? daysBetween_(d.nextOn, today) : 0, over: today > x.last,
+      step: later ? "open" : d.next === "Yes" ? "setup" : d.next === "Can't host" ? "find" : d.next === "Asked" || d.next === "Emailed" ? "waiting" : "ask",
+      said: d.said || "", emailed: d.next === "Emailed", canEmail: !!(setting_(FEEDBACK_KEY) && setting_(FEEDBACK_URL) && setting_(REPLY_TO)), on: d.nextOn, days: d.nextOn ? daysBetween_(d.nextOn, today) : 0, over: today > x.last,
       contactName: d.contactName || "", contactEmail: d.contactEmail || "", contactPhone: d.contactPhone || "",
       replyBy: [addDays_(today, 7), addDays_(x.last, -14)].sort()[1],
       later: later ? { clubId: later.c.clubId, name: later.c.name, first: later.first } : null,
       options: after.map(function (y) { return { clubId: y.c.clubId, name: y.c.name, venue: y.c.venue, first: y.first }; }) };
   }).filter(Boolean);
+}
+
+/**
+ * Sends the school the next-block question, with a button to answer it. Their answer updates this app by itself.
+ * The wording is the page's own (Phil sees it before he sends it), so what he reads is what goes.
+ */
+function api_askSchool(clubId, subject, message) {
+  var me = requireAdmin_(), key = setting_(FEEDBACK_KEY), url = setting_(FEEDBACK_URL), reply = setting_(REPLY_TO);
+  var text = String(message || "").replace(/\r/g, "").trim().slice(0, 3000), title = cell_(subject, 120);
+  if (!key || !url || !reply) throw new Error("The automatic emails haven't been set up yet. Use Copy the email instead.");
+  if (text.length < 20 || title.length < 3) throw new Error("The email is empty.");
+  var d = details_()[clubId];
+  if (!d || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.contactEmail)) throw new Error("Add the school contact's email first, under Contact, notes on the Schools tab.");
+  if (d.next === "Emailed" && d.nextOn === isoToday_()) return { ok: true, already: true };
+  var link = url + "?h=" + encodeURIComponent(clubId) + "&k=" + feedbackToken_("school|" + clubId, key), parts = text.split("[button]");
+  var html = function (t) { return t.trim().split(/\n{2,}/).filter(Boolean).map(function (p) { return "<p>" + esc_(p).replace(/\n/g, "<br>") + "</p>"; }).join(""); };
+  MailApp.sendEmail({ to: d.contactEmail, name: "Phil at Freewheelerz", replyTo: reply, subject: title, htmlBody: html(parts[0]) +
+    '<p><a href="' + esc_(link) + '" style="display:inline-block;background:#1d6fb8;color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:bold">Answer in one tap</a></p>' + html(parts.slice(1).join(" ")) });
+  log_("admin: school asked", clubId + " " + d.contactEmail + " by " + me);
+  return api_setNextBlock(clubId, "Emailed", "");
 }
 
 /** Records what the school said. goTo is the block its families are offered instead, when it can't host. */
@@ -628,7 +658,7 @@ function api_setNextBlock(clubId, answer, goTo) {
     }
     var d = details_()[clubId];
     writeDetails_(clubId, d ? { coachCost: d.coachCost, contactName: cell_(d.contactName, 80), contactEmail: cell_(d.contactEmail, 120), contactPhone: cell_(d.contactPhone, 30), coachName: cell_(d.coachName, 60),
-      space: d.space, charge: d.charge, arrival: cell_(d.arrival, 500), notes: cell_(d.notes, 1000) } : checkDetails_({}), { next: answer, nextOn: isoToday_(), goTo: goTo });
+      space: d.space, charge: d.charge, arrival: cell_(d.arrival, 500), notes: cell_(d.notes, 1000) } : checkDetails_({}), { next: answer, nextOn: isoToday_(), goTo: goTo, said: d ? d.said : "" });
     log_("admin: next block", clubId + ": " + (answer || "not asked") + (goTo ? ", families to " + goTo : "") + " by " + me);
     return { ok: true };
   } finally {
@@ -646,7 +676,8 @@ function feedbackToken_(what, key) {
     .join("").slice(0, 32);
 }
 
-function api_feedback() {
+function api_feedback() { return reading_(feedbackRead_); }
+function feedbackRead_() {
   requireAdmin_();
   var key = setting_(FEEDBACK_KEY), url = setting_(FEEDBACK_URL), today = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd");
   var reports = rows_(TAB.reports).filter(function (r) { return r["Club ID"]; }).map(function (r) {
@@ -677,6 +708,19 @@ function api_feedback() {
 }
 
 function daysBetween_(a, b) { return Math.round((new Date(b + "T12:00:00Z") - new Date(a + "T12:00:00Z")) / 864e5); }
+
+/**
+ * The hourly health check's last result, for the top of the app. If the check itself has stopped, that is
+ * the first thing shown, so silence never looks like good news.
+ */
+function health_() {
+  var r = rows_(TAB.checks).filter(function (x) { return x["Check"] === "Health check"; })[0], at = r && new Date(r["Last run"]);
+  if (!r || isNaN(at)) return { state: "none", at: "", problems: [] };
+  if (new Date() - at > 3 * 36e5) return { state: "stopped", at: stamp_(at), problems: [] };
+  var found = [];
+  try { found = JSON.parse(String(r["Details"] || "[]")); } catch (e) { return { state: "stopped", at: stamp_(at), problems: [] }; }
+  return { state: found.length ? "problems" : "ok", at: stamp_(at), problems: found.map(function (p) { return { urgent: p.urgent === true, text: str_(p.text), fix: str_(p.fix) }; }) };
+}
 
 /** What needs Phil to look at it: accidents, suggestions, low ratings and parents who asked for a reply. */
 function reportNeedsLook_(r) { return yes_(r["Accident or concern"]) || str_(r["How it went"]) === "Poor"; }

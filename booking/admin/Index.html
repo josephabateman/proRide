@@ -46,6 +46,7 @@
   .actions { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0 2px; }
   .switch { display:flex; border:2px solid var(--blue); border-radius:12px; overflow:hidden; margin-bottom:12px; } .switch button { flex:1; font:inherit; font-weight:600; min-height:44px; border:0; background:#fff; color:var(--blue); cursor:pointer; } .switch button.on { background:var(--blue); color:#fff; }
   .actions.two { display:grid; grid-template-columns:repeat(auto-fit,minmax(135px,1fr)); } .actions.two .btn { padding:10px 8px; }
+  .bad { border-left:5px solid var(--red); } .good { background:#dff3e8; color:#14532d; border-radius:10px; padding:8px 12px; margin:0 0 12px; } .good summary { color:inherit; }
   .todo { border-left:5px solid #fcc310; } .todo h2 { overflow-wrap:anywhere; } .letter-text { white-space:pre-wrap; } summary { cursor:pointer; min-height:32px; color:var(--blue); font-weight:600; }
   a.btn, button.btn { display:inline-block; text-decoration:none; background:var(--blue); color:#fff; border:0; border-radius:10px; padding:10px 14px; font-size:1rem; font-weight:600; cursor:pointer; }
   a.btn.light, button.btn.light { background:#e6eef7; color:var(--blue); }
@@ -206,18 +207,28 @@
   }
 
   // ---- overview -----------------------------------------------------------------------------
+  // ---- is everything working? ----------------------------------------------------------------
+  function healthPanel(x) {
+    if (x.state === "none") return '<div class="banner info">The automatic checks haven\'t been set up yet.</div>';
+    if (x.state === "stopped") return '<article class="panel bad"><h2>The automatic checks have stopped</h2><p>They last ran on ' + esc(stampText(x.at)) + ', so reminders may have stopped too. Tell Claude: "the Freewheelerz checks have stopped".</p></article>';
+    if (x.state === "ok") return '<details class="good"><summary>All checks passed at ' + esc(stampText(x.at)) + "</summary><p class=\"muted\">Checked every hour: payments match Stripe, every booking is complete and confirmed, no session is overbooked, reminders and registers have gone, and the booking page is working.</p></details>";
+    return '<article class="panel bad"><h2>' + (x.problems.length === 1 ? "1 thing" : x.problems.length + " things") + " to put right</h2>" + x.problems.map(function (p) {
+      return '<div class="sess">' + (p.urgent ? chip("URGENT", "red") + " " : "") + "<b>" + esc(p.text) + "</b><p>" + esc(p.fix) + "</p></div>"; }).join("") +
+      '<p class="muted">Checked at ' + esc(stampText(x.at)) + ". Each one clears by itself within an hour of being put right.</p></article>";
+  }
+
   // ---- next blocks ---------------------------------------------------------------------------
   function longDate(iso) {
     var d = new Date(iso + "T12:00:00Z");
     return isNaN(d) ? iso : d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).replace(",", "");
   }
   /** The email to the school, ready to copy or open in the phone's own email app. */
-  function askEmail(n) {
+  function askEmail(n, plain) {
     var times = n.times.join(" and ");
     return { subject: "Freewheelerz at " + n.name + ": the next block", body: "Hi" + (n.contactName ? " " + n.contactName.split(",")[0] : "") + ",\n\n" +
       "Thank you for hosting Freewheelerz at " + n.name + ". The last session of this block is on " + longDate(n.last) + ", and we'd love to carry on if that suits you.\n\n" +
-      "Could you let me know:\n1. Are you happy to host another block?\n2. Do the same day, times and space still work for you (" + n.day + "s, " + times + ")?\n3. Are there any dates we should avoid, such as holidays, INSET days or school events?\n\n" +
-      "If you could reply by " + longDate(n.replyBy) + ", we can give parents plenty of notice. If it isn't possible this time, that's no problem. Just let me know, so I can look at other options for the families.\n\n" +
+      "Could you let me know whether you can host another block, whether " + n.day + "s, " + times + " still works for you, and any dates we should avoid?\n\n" + (n.canEmail && !plain ? "[button]\n\n" : "") +
+      "If you could answer by " + longDate(n.replyBy) + ", we can give parents plenty of notice. If it isn't possible this time, that's no problem. Just let me know, so I can look at other options for the families.\n\n" +
       "Thanks again,\nPhil\nFreewheelerz\nwww.proridecoaching.co.uk" };
   }
   function nbButton(n, label, answer, light) {
@@ -227,21 +238,23 @@
     var title = { ask: "ask about the next block", waiting: "waiting to hear about the next block", setup: "set up the next block", open: "open the next block", find: "find a new host" }[n.step];
     var h = '<article class="panel todo"><h2>' + esc(n.name) + ": " + title + "</h2>", ends = (n.over ? "This block ended on " : "This block ends on ") + esc(longDate(n.last)) + ".", no = nbButton(n, "No next block", "Not running", true);
     if (n.step === "ask") {
-      var m = askEmail(n);
-      h += "<p>" + ends + " Ask the school now, so there's time to find another host if you need one.</p><details><summary>See the email to send</summary><p class=\"muted\">" + esc(m.subject) + '</p><p class="letter-text">' + esc(m.body) + "</p></details>" +
-        '<div class="actions">' + (emailOk(n.contactEmail) ? '<a class="btn" href="mailto:' + esc(n.contactEmail) + "?subject=" + encodeURIComponent(m.subject) + "&amp;body=" + encodeURIComponent(m.body) + '">Write the email</a>' : "") +
-        '<button class="btn light" type="button" data-act="copyemail" data-club="' + esc(n.clubId) + '">Copy the email</button>' + nbButton(n, "I've asked them", "Asked", true) + no + "</div>";
+      var m = askEmail(n), ready = n.canEmail && emailOk(n.contactEmail), copy = askEmail(n, true);
+      h += "<p>" + ends + " Ask the school now, so there's time to find another host if you need one.</p>" + (ready ? "<p>One tap sends this to <b>" + esc(n.contactEmail) + "</b>. They answer with one tap too, and this updates itself.</p>" : "") +
+        "<details><summary>" + (ready ? "Read it first" : "See the email to send") + '</summary><p class="muted">' + esc(m.subject) + '</p><p class="letter-text">' + esc(m.body.replace("[button]", "( Answer in one tap )")) + "</p></details>" +
+        '<div class="actions">' + (ready ? '<button class="btn" type="button" data-act="askschool" data-club="' + esc(n.clubId) + '">Send it</button>'
+          : emailOk(n.contactEmail) ? '<a class="btn" href="mailto:' + esc(n.contactEmail) + "?subject=" + encodeURIComponent(copy.subject) + "&amp;body=" + encodeURIComponent(copy.body) + '">Write the email</a>' : "") +
+        (ready ? "" : '<button class="btn light" type="button" data-act="copyemail" data-club="' + esc(n.clubId) + '">Copy the email</button>') + nbButton(n, "I've asked them myself", "Asked", true) + no + "</div>";
     } else if (n.step === "waiting") {
-      h += "<p>You asked them on " + esc(longDate(n.on)) + ". " + ends + "</p>" + (n.days >= 7 ? '<p class="warn">No reply after ' + n.days + " days. " + (n.contactPhone ? 'Try ringing: <a href="' + esc(phoneHref(n.contactPhone)) + '">' + esc(n.contactPhone) + "</a>" : "Try ringing them.") + "</p>" : "") +
+      h += "<p>You asked them on " + esc(longDate(n.on)) + ". " + ends + "</p>" + (n.days >= 11 ? '<p class="warn">No reply after ' + n.days + " days. " + (n.contactPhone ? 'Try ringing: <a href="' + esc(phoneHref(n.contactPhone)) + '">' + esc(n.contactPhone) + "</a>" : "Try ringing them.") + "</p>" : n.emailed ? '<p class="muted">Nothing to do. Their answer will show here by itself, and they\'ll get one nudge after a week.</p>' : "") +
         '<div class="actions">' + nbButton(n, "They said yes", "Yes") + nbButton(n, "They can't host", "Can't host", true) + "</div>";
     } else if (n.step === "setup") {
-      h += "<p>" + esc(n.name) + " can host again. Put in the new dates, then open it" + (n.over ? "." : " before " + esc(longDate(n.last)) + ", when parents are asked if they want to carry on.") + "</p>" +
+      h += "<p>" + esc(n.name) + " can host again." + (n.said ? " They said: <b>" + esc(n.said) + "</b>" : "") + "</p><p>The dates are filled in for you to check, then it opens" + (n.over ? "." : " before " + esc(longDate(n.last)) + ", when parents are asked if they want to carry on.") + "</p>" +
         '<div class="actions"><button class="btn" type="button" data-act="nextsetup" data-club="' + esc(n.clubId) + '">Set up the dates</button>' + nbButton(n, "They can't host after all", "Can't host", true) + "</div>";
     } else if (n.step === "open") {
       h += "<p>The next block " + (n.later.name === n.name ? "" : "at " + esc(n.later.name) + " ") + "starts on " + esc(longDate(n.later.first)) + ". It's set up but still closed, so parents can't book yet.</p>" +
         '<div class="actions"><button class="btn" type="button" data-act="goschools">Go to Schools to open it</button></div>';
     } else {
-      h += "<p>" + n.children + (n.children === 1 ? " child needs" : " children need") + " somewhere to carry on. " + ends + "</p><p class=\"muted\">When you've agreed a new place, add it as a new school. Then choose it here, and these parents will be offered it. Check the new school is happy to take children from " + esc(n.name) + ".</p>";
+      h += "<p>" + n.children + (n.children === 1 ? " child needs" : " children need") + " somewhere to carry on. " + ends + (n.said ? " The school said: " + esc(n.said) : "") + "</p><p class=\"muted\">When you've agreed a new place, add it as a new school. Then choose it here, and these parents will be offered it. Check the new school is happy to take children from " + esc(n.name) + ".</p>";
       if (n.options.length) h += '<label for="goto-' + esc(n.clubId) + '">Offer these parents</label><select id="goto-' + esc(n.clubId) + '"><option value="">Choose a block…</option>' + n.options.map(function (o) {
         return '<option value="' + esc(o.clubId) + '">' + esc(o.name) + ", from " + esc(longDate(o.first)) + "</option>"; }).join("") + "</select>";
       h += '<div class="actions">' + (n.options.length ? '<button class="btn" type="button" data-act="nextgoto" data-club="' + esc(n.clubId) + '">Offer it</button>' : "") +
@@ -252,8 +265,10 @@
 
   function viewOverview() {
     var d = state.overview, t = d.totals, h = banner();
+    h += healthPanel(d.health);
     if (d.lookAt) h += '<button type="button" class="banner err look" data-act="gofeedback">' + d.lookAt + (d.lookAt === 1 ? " piece" : " pieces") + " of feedback to look at ›</button>";
     h += d.nextBlocks.map(nextCard).join("");
+    if (d.health.state === "ok" && !d.lookAt && !d.hostsDue.length && !d.nextBlocks.some(function (n) { return n.step !== "waiting" || n.days >= 11; })) h += '<div class="banner ok"><b>Nothing needs you today.</b></div>';
     if (d.hostsDue.length) h += '<article class="panel todo"><h2>Schools to follow up</h2><p>' + d.hostsDue.map(function (x) { return "<b>" + esc(x.school) + "</b> (" + esc(x.stage.toLowerCase()) + "), due " + esc(longDate(x.nextOn)); }).join("<br>") +
       '</p><div class="actions"><button class="btn" type="button" data-act="gohosts">See possible hosts</button></div></article>';
     h += '<div class="cards">' +
@@ -413,14 +428,16 @@
       return '<option value="' + esc(s.sessionId) + '"' + (f.to === s.sessionId ? " selected" : "") + ">" + esc(s.sessionName + ", " + s.time) + " (" + c.families[s.sessionId] + ")</option>"; }).join("") + "</select>";
     h += field("Subject", "subject", f.subject) + '<label for="f-message">Message</label><textarea id="f-message" data-f="message" rows="11">' + esc(f.message) + "</textarea>" +
       '<p class="muted">It starts "Hi" and their first name, and ends "Thanks, Freewheelerz". Each parent gets their own email, and replies go to the Freewheelerz inbox. Keep it to sessions they\'ve booked: your privacy notice promises no marketing emails.</p>';
-    if (!f.bookingId) h += '<label class="check"><input type="checkbox" data-f="coach"' + (f.coach ? " checked" : "") + "> Send a copy to the coach</label>";
+    if (!f.bookingId) h += '<label class="check"><input type="checkbox" data-f="coach"' + (f.coach ? " checked" : "") + "> Send a copy to the coach</label>" +
+      (f.schoolNote ? (c.details && c.details.contactEmail ? '<label class="check"><input type="checkbox" data-f="tellSchool"' + (f.tellSchool ? " checked" : "") + "> Tell the school too: " + esc(f.schoolNote) + "</label>"
+        : '<p class="warn">There\'s no email saved for the school, so please ring them as well.</p>') : "");
     return h + '<div class="actions"><button class="btn" type="button" data-act="sendmessage"' + (n ? "" : " disabled") + ">Send to " + n + (n === 1 ? " parent" : " parents") + '</button><button class="btn light" type="button" data-act="testmessage">Send it to me first</button><button class="btn light" type="button" data-act="backtoclubs">' + (f.note ? "Don't send" : "Cancel") + "</button></div>";
   }
   function sendMessage(el, test) {
     var f = state.form, c = clubById(f.clubId), n = f.bookingId ? 1 : f.to ? c.families[f.to] : c.families.all;
     if (!test && !window.confirm("Send this to " + n + (n === 1 ? " parent" : " parents") + " now?")) return;
     el.disabled = true; el.textContent = "Sending…";
-    call("api_message", { id: f.id, clubId: f.clubId, sessionId: f.to, bookingId: f.bookingId, subject: f.subject, message: f.message, coach: f.coach === true, test: !!test }).then(function (r) {
+    call("api_message", { id: f.id, clubId: f.clubId, sessionId: f.to, bookingId: f.bookingId, subject: f.subject, message: f.message, coach: f.coach === true, school: f.schoolNote && f.tellSchool ? f.schoolNote : "", test: !!test }).then(function (r) {
       if (test) { say("ok", "Sent to the Freewheelerz inbox. Parents haven't had it yet."); render(); }
       else {
         say(r.failed && r.failed.length ? "err" : "ok", r.already ? "That message has already been sent." : "Sent: " + r.sent + (r.sent === 1 ? " email." : " emails.") + (r.failed && r.failed.length ? " These didn't go: " + r.failed.join(", ") : ""));
@@ -445,7 +462,8 @@
     call("api_changeDate", f.clubId, extra ? "" : from, to).then(function (r) {
       var next = r.dates.filter(function (d) { return d > from; })[0], price = money(s0.price).replace(".00", ""), sib = money(s0.siblingPrice).replace(".00", "");
       state.overview = null; state.register = null;
-      state.form = newMessage(c, { coach: true, note: cancel ? "Cancelled. Now tell the parents." : "Date saved. Now tell the parents.",
+      state.form = newMessage(c, { coach: true, tellSchool: true,
+        schoolNote: (cancel ? "There's no Freewheelerz at " + c.name + " on " + longDate(from) + "." : extra ? "There's an extra Freewheelerz session at " + c.name + " on " + longDate(to) + "." : "Freewheelerz at " + c.name + " has moved from " + longDate(from) + " to " + longDate(to) + ".") + " We've let the parents and the coach know.", note: cancel ? "Cancelled. Now tell the parents." : "Date saved. Now tell the parents.",
         subject: cancel ? "No Freewheelerz on " + longDate(from) : extra ? "Extra Freewheelerz session on " + longDate(to) : "Freewheelerz on " + longDate(from) + " has moved",
         message: cancel ? "I'm sorry, but there's no Freewheelerz at " + c.name + " on " + longDate(from) + "." + (next ? " The next session is on " + longDate(next) + "." : "") + "\n\nYou can choose either an extra session at the end of the block, or a refund for that session (" + price + (sib !== price ? ", or " + sib + " for a brother or sister" : "") + "). Please reply to this email to tell us which you'd like."
           : extra ? "We've added an extra Freewheelerz session at " + c.name + " on " + longDate(to) + ", at the usual time and place.\n\nIf your child can't make it, just reply to this email."
@@ -550,6 +568,15 @@
   }
   // Starts a new form from a school already set up. Dates are always left blank, and it always starts closed.
   // sameSchool: its next block, so keep the name, address and contacts too.
+  /** The same school's next block, filled in: same everything, starting two weeks after this one ends. */
+  function nextForm(c) {
+    var f = formFrom(c, true), last = c.dates[c.dates.length - 1], out = [];
+    if (last) {
+      for (var i = 0; i < c.dates.length; i++) out.push(new Date(new Date(last + "T12:00:00Z").getTime() + (i + 2) * 7 * 864e5).toISOString().slice(0, 10));
+      f.first = out[0]; f.weeks = String(out.length); f.dates = out.join(", "); f.day = longDate(out[0]).split(" ")[0]; f.openNow = true; f.nextOf = c.name;
+    }
+    return f;
+  }
   function formFrom(c, sameSchool) {
     var f = blankForm(), s0 = c.sessions[0] || {};
     f.sessions = c.sessions.map(function (s) {
@@ -570,7 +597,7 @@
     var f = state.form || (state.form = blankForm()), c = state.clubs;
     if (state.formStep === "done") return banner() + '<div class="panel"><h2>School added</h2><p>It is <b>' + (f.openNow ? "open" : "closed") + '</b> for booking.</p>' + f._doneHtml + '<div class="actions"><button class="btn" type="button" data-act="backtoclubs">Back to schools</button></div></div>';
     if (state.formStep === "check") return viewCheck();
-    var h = banner() + "<h2>Add a new school</h2><p class=\"muted\">Fill this in when a school agrees to host. It starts closed, so nothing changes for parents until you open it.</p>";
+    var h = banner() + (f.nextOf ? "<h2>" + esc(f.nextOf) + ': the next block</h2><p class="banner info">Everything is filled in from the last block. Check the dates against the school\'s holidays, then press <b>Check it</b> at the bottom.</p>' : "<h2>Add a new school</h2><p class=\"muted\">Fill this in when a school agrees to host. It starts closed, so nothing changes for parents until you open it.</p>");
     if (c.clubs.length && !f.clubName) h += '<label for="copyfrom">Save typing: copy the sessions and prices from</label><select id="copyfrom"><option value="">Start from scratch</option>' +
       c.clubs.map(function (x) { return '<option value="' + esc(x.clubId) + '"' + (f._from === x.clubId ? " selected" : "") + ">" + esc(x.name + (x.dates[0] ? ", from " + dateText(x.dates[0]) : "")) + "</option>"; }).join("") + "</select>";
     h += "<h3>What parents see</h3>";
@@ -728,7 +755,7 @@
     else if (act === "print") { window.print(); }
     else if (act === "copy") { copyText(el.getAttribute("data-text")); }
     else if (act === "newclub") { state.form = blankForm(); state.formStep = "edit"; say(null); render(); }
-    else if (act === "nextblock") { state.form = formFrom(clubById(el.getAttribute("data-club")), true); state.formStep = "edit"; say(null); render(); window.scrollTo(0, 0); }
+    else if (act === "nextblock") { state.form = nextForm(clubById(el.getAttribute("data-club"))); state.formStep = "edit"; say(null); render(); window.scrollTo(0, 0); }
     else if (act === "editdetails") { var c = clubById(el.getAttribute("data-club")); state.form = { clubId: c.clubId, name: c.name, details: copyDetails(c.details) }; state.form.details.coachEmail = c.coachEmail || ""; state.formStep = "details"; say(null); render(); window.scrollTo(0, 0); }
     else if (act === "savedetails") { saveDetails(el); }
     else if (act === "setemails") { setEmails(el); }
@@ -748,10 +775,16 @@
     else if (act === "savehost") { saveHost(el); }
     else if (act === "hosttoclub") { state.form = formFromHost(hostById(el.getAttribute("data-id"))); state.formStep = "edit"; say(null); render(); window.scrollTo(0, 0); }
     else if (act === "goschools") { say(null); state.formStep = "list"; state.showHosts = false; go("clubs", true); window.scrollTo(0, 0); }
-    else if (act === "copyemail") { var mail = askEmail(nextById(el.getAttribute("data-club"))); copyText(mail.subject + "\n\n" + mail.body, "Email"); }
+    else if (act === "askschool") {
+      var q = nextById(el.getAttribute("data-club")), ask = askEmail(q);
+      if (!window.confirm("Send this to " + q.contactEmail + " now?")) return;
+      el.disabled = true; el.textContent = "Sending…";
+      call("api_askSchool", q.clubId, ask.subject, ask.body).then(function () { say("ok", "Sent to " + q.name + "."); return load("overview", true); }).then(render).catch(function (e) { say("err", errText(e)); render(); }).then(function () { window.scrollTo(0, 0); });
+    }
+    else if (act === "copyemail") { var mail = askEmail(nextById(el.getAttribute("data-club")), true); copyText(mail.subject + "\n\n" + mail.body, "Email"); }
     else if (act === "nextanswer") { setNext(el, el.getAttribute("data-club"), el.getAttribute("data-answer"), ""); }
     else if (act === "nextgoto") { setNext(el, el.getAttribute("data-club"), "Can't host", document.getElementById("goto-" + el.getAttribute("data-club")).value); }
-    else if (act === "nextsetup") { openForm_(el, function () { return formFrom(clubById(el.getAttribute("data-club")), true); }); }
+    else if (act === "nextsetup") { openForm_(el, function () { return nextForm(clubById(el.getAttribute("data-club"))); }); }
     else if (act === "nextnew") { openForm_(el, blankForm); }
     else if (act === "backtoclubs") { state.formStep = "list"; state.form = null; say(null); render(); }
     else if (act === "addsession") { state.form.sessions.push({ time: "", ages: "", yearGroups: [], places: "15" }); render(); }

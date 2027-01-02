@@ -44,10 +44,10 @@ function setup() {
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k === "STRIPE_SECRET_KEY" ? `sk_${state.mode}_abc` : null), setProperty() {} }) },
     ContentService: { MimeType: { JSON: "json" }, createTextOutput: (t) => ({ t, setMimeType() { return this; } }) },
     ScriptApp: {},
-    MailApp: { sendEmail: (m) => { if (state.failMail > 0) { state.failMail--; throw new Error("Service invoked too many times for one day: email"); } sent.push(m); } },
+    MailApp: { sendEmail: (m) => { if (state.badAddress && m.to === state.badAddress) throw new Error("Invalid email: " + m.to); if (state.failMail > 0) { state.failMail--; throw new Error("Service invoked too many times for one day: email"); } sent.push(m); } },
     UrlFetchApp: {
       fetch: (url, opts) => {
-        stripeCalls.push({ url, method: opts.method });
+        stripeCalls.push({ url, method: opts.method }); if (state.stripeDown) throw new Error("Address unavailable: api.stripe.com");
         const ok = (o) => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify(o) });
         if (opts.method === "post" && /\/v1\/checkout\/sessions$/.test(url)) { state.form = opts.payload; return ok({ id: "cs_test_abc123", url: "https://checkout.stripe.com/c/pay/cs_test_abc123" }); }
         if (/\/v1\/checkout\/sessions\/cs_test_abc123$/.test(url)) {
@@ -55,7 +55,9 @@ function setup() {
             payment_intent: "pi_123", amount_total: Number(state.form["line_items[0][price_data][unit_amount]"]) + (state.form["line_items[1][price_data][unit_amount]"] ? Number(state.form["line_items[1][price_data][unit_amount]"]) : 0),
             metadata: { booking_id: state.form.client_reference_id }, client_reference_id: state.form.client_reference_id });
         }
+        if (state.stripeDown) throw new Error("Address unavailable: api.stripe.com");
         if (/\/v1\/events/.test(url)) return ok({ data: [] });
+        if (/\/v1\/checkout\/sessions\?/.test(url)) return ok(state.list ? state.list(url) : { data: [], has_more: false });
         throw new Error("unexpected Stripe call " + url);
       },
     },
@@ -306,6 +308,34 @@ test("each coach's register has only their own school's children", () => {
   assert(a && b, "both coaches should get a register");
   assert(/Ella/.test(a.htmlBody) && !/>Bo /.test(a.htmlBody));
   assert(/>Bo /.test(b.htmlBody) && !/Ella/.test(b.htmlBody));
+});
+
+// ---- payments compared with Stripe, and jobs that report in
+const check = (t, name) => (t.sheets.Checks ? t.sheets.Checks.rows : []).find((r) => r[0] === name);
+const stripeSession = (id, over = {}) => Object.assign({ id: "cs_test_abc123", status: "complete", payment_status: "paid", payment_intent: "pi_123", amount_total: 4000, metadata: { booking_id: id }, client_reference_id: id }, over);
+
+test("a payment missed while Stripe was unreachable is found within the hour: marked paid, place kept, parent emailed once", () => {
+  const t = setup(); t.ctx.createBooking_(goodBody()); const id = t.sheets.Bookings.rows[1][0]; t.state.paid = true; t.state.stripeDown = true; t.sheets.Bookings.rows[1][3] = new Date(Date.now() - 60000);
+  try { t.ctx.everyFiveMinutes(); } catch (e) { /* Stripe is down */ }
+  assert.strictEqual(t.sheets.Bookings.rows[1][2], "EXPIRED", "this is how a payment could be lost"); assert(!check(t, "Bookings job"), "the job doesn't claim to have finished");
+  t.state.stripeDown = false; t.ctx.everyFiveMinutes(); assert.strictEqual(t.sheets.Bookings.rows[1][2], "EXPIRED"); assert(check(t, "Bookings job"));
+  t.state.list = () => ({ data: [stripeSession(id)], has_more: false }); t.ctx.checkPayments(); t.ctx.checkPayments();
+  assert.strictEqual(t.sheets.Bookings.rows[1][2], "PAID"); assert.strictEqual(t.sheets.Children.rows[1][13], "PAID"); assert.strictEqual(t.sent.filter((m) => m.to === "pat@example.com").length, 1); assert.strictEqual(check(t, "Payments check")[2], "Yes"); assert(t.sheets.Log.rows.some((r) => r[1] === "payment recovered " + id));
+});
+test("the payments check reports money with no booking, a wrong amount, and a booking Stripe never took money for", () => {
+  const t = setup(); t.ctx.createBooking_(goodBody()); const id = t.sheets.Bookings.rows[1][0]; t.state.paid = true; t.ctx.everyFiveMinutes(); assert.strictEqual(t.sheets.Bookings.rows[1][2], "PAID");
+  t.state.list = () => ({ data: [stripeSession(id)], has_more: false }); t.ctx.checkPayments(); assert.strictEqual(check(t, "Payments check")[2], "Yes");
+  t.state.list = () => ({ data: [stripeSession(id), stripeSession("FW-LOST1234")], has_more: false }); t.ctx.checkPayments(); assert.strictEqual(check(t, "Payments check")[2], "No"); assert(/£40\.00 for booking FW-LOST1234, but it isn't in the Bookings tab/.test(check(t, "Payments check")[3]));
+  t.state.list = () => ({ data: [stripeSession(id, { amount_total: 3500 })], has_more: false }); t.ctx.checkPayments(); assert(/says £40\.00 but Stripe took £35\.00/.test(check(t, "Payments check")[3]));
+  t.state.list = () => ({ data: [], has_more: false }); t.ctx.checkPayments(); assert(/marked as paid, but Stripe has no payment/.test(check(t, "Payments check")[3])); assert.strictEqual(t.sheets.Checks.rows.length, 3, "one line each, not a growing list");
+});
+test("the payments check reads every page from Stripe, and ignores payments that aren't Freewheelerz", () => {
+  const t = setup(); let pages = 0; t.state.list = (url) => { pages++; return /starting_after/.test(url) ? { data: [stripeSession("FW-LOST1234", { id: "cs_test_2" })], has_more: false } : { data: [{ id: "cs_test_1", payment_status: "paid", amount_total: 99900, metadata: {} }, stripeSession("FW-UNPAID12", { id: "cs_test_1b", payment_status: "unpaid" })], has_more: true }; };
+  t.ctx.checkPayments(); assert.strictEqual(pages, 2); assert(/FW-LOST1234/.test(check(t, "Payments check")[3]) && !/999|UNPAID/.test(check(t, "Payments check")[3]));
+});
+test("one coach's register failing doesn't stop the other coaches getting theirs", () => {
+  const t = setup(), today = new Date().toISOString().slice(0, 10); t.sheets.Clubs.rows.slice(1).forEach((r) => { r[5] = today; r[15] = "broken@example.com"; }); const other = t.sheets.Clubs.rows[1].slice(); other[0] = "c2"; other[1] = "Second"; other[15] = "coach2@example.com"; t.sheets.Clubs.rows.push(other);
+  t.state.badAddress = "broken@example.com"; t.ctx.sendTodaysRegisters(); assert.deepStrictEqual(t.sent.map((m) => m.to), ["coach2@example.com"]); assert(t.sheets.Log.rows.some((r) => r[1] === "register FAILED" && /Cottingley/.test(r[2]))); assert(t.sheets.Log.rows.some((r) => r[1] === "register sent" && r[2].indexOf("Second " + today) === 0), "the health check looks for exactly this line");
 });
 
 console.log(`\n${passed} backend checks passed` + (process.exitCode ? ", with failures above" : ""));

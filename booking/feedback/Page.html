@@ -67,6 +67,12 @@
         : '<label class="pick"><input type="checkbox" id="stop"> Please don\'t ask me for feedback again</label>') + "</fieldset>";
     return h + foot("Send");
   }
+  function school() {
+    if (D.done) return "<h1>Thank you</h1><p>The next block at " + esc(D.club) + " is already set up. If something has changed, please reply to our email.</p>";
+    return "<h1>Can Freewheelerz carry on at " + esc(D.club) + "?</h1><p>This block ends on " + esc(D.last) + ". It currently runs on " + esc(D.day) + "s, " + esc(D.times) + ".</p>" +
+      "<fieldset><legend>Could you host the next block?</legend>" + radios("answer", D.answers) + "</fieldset>" +
+      "<fieldset><legend>Anything we should know?</legend>" + area("note", "Dates to avoid (holidays, INSET days, events), or anything to change") + "</fieldset>" + foot("Send");
+  }
   function foot(label) { return '<div id="err" role="alert"></div><button type="button" id="send">' + label + "</button>"; }
   function fail(m) { root.querySelector("#err").innerHTML = '<p class="err">' + esc(m) + "</p>"; }
 
@@ -77,6 +83,9 @@
       fn = "sendCoachReport";
       p = { c: D.c, d: D.d, k: D.k, coach: val("coach"), went: picked("went"), accident: a === "Yes" ? true : a === "No" ? false : null, accidentNotes: val("accnotes"),
         support: val("support"), next: val("next"), here: Array.prototype.map.call(root.querySelectorAll('input[name="here"]:checked'), function (x) { return x.value; }) };
+    } else if (D.kind === "school") {
+      fn = "sendSchoolAnswer";
+      p = { h: D.h, k: D.k, answer: picked("answer"), note: val("note") };
     } else {
       fn = "sendParentFeedback";
       p = { b: D.b, s: D.s, k: D.k, answer: picked("answer"), again: picked("again"), comment: val("comment"), contact: ticked("contact"), quote: ticked("quote"), stop: ticked("stop") };
@@ -85,7 +94,7 @@
     b.disabled = true; root.querySelector("#err").innerHTML = "";
     google.script.run.withSuccessHandler(function (r) {
       var next = r && r.next, yes = /^Yes/.test(p.again || "");
-      root.innerHTML = '<div class="ok"><h1>Thank you</h1><p>' + (D.kind === "coach" ? "Your report has been sent." : "Your feedback has been sent. It really helps.") + "</p></div>" +
+      root.innerHTML = '<div class="ok"><h1>Thank you</h1><p>' + (D.kind === "coach" ? "Your report has been sent." : D.kind === "school" ? "We've got your answer, and we'll be in touch with the dates." : "Your feedback has been sent. It really helps.") + "</p></div>" +
         (next ? "<fieldset><legend>" + (yes ? "One last step" : "Whenever you're ready") + "</legend>" + (yes ? "<p><b>" + esc(names()) + (D.kids.length > 1 ? " aren't" : " isn't") + " booked in yet.</b> Tap below to book and pay.</p>" : "") +
           "<p>The next block starts on " + esc(next.starts) + (next.place ? " at " + esc(next.place) : "") + ". Places go to whoever books first.</p>" +
           '<a class="go" href="' + esc(next.url) + '">Book the next block</a></fieldset>'
@@ -98,11 +107,12 @@
 
   if (D.kind === "coach") root.innerHTML = coach();
   else if (D.kind === "parent") root.innerHTML = parent();
+  else if (D.kind === "school") { root.innerHTML = school(); if (D.done) return; }
   else { root.innerHTML = '<h1>This link isn\'t working</h1><p>It may have expired. Please email <a href="mailto:freewheelerzclub@gmail.com">freewheelerzclub@gmail.com</a>.</p>'; return; }
   root.querySelector("#send").addEventListener("click", send);
   root.addEventListener("change", function (e) {
     if (e.target.name === "accident") root.querySelector("#acc").hidden = e.target.value !== "Yes";
-    if (e.target.name === "answer" && !D.last) { // "It would be better if…" turns the box below into the rest of the sentence
+    if (e.target.name === "answer" && D.kind === "parent" && !D.last) { // "It would be better if…" turns the box below into the rest of the sentence
       var better = e.target.value === D.better;
       root.querySelector('label[for="comment"]').textContent = better ? D.better : "Anything we should know or change?";
       if (better) root.querySelector("#comment").focus();
