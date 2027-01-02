@@ -144,6 +144,86 @@ test("details saved for one club are not put into another club's form", async ()
   expect(screen.getByLabelText("Your full name").value).toBe("");
 });
 
+test("coming back from the terms page returns to the club they were booking, with their details", async () => {
+  window.localStorage.clear();
+  window.localStorage.setItem("fw-booking-draft", JSON.stringify({
+    savedAt: Date.now(),
+    data: { clubId: "bravo-1", parent: { name: "Sam Parent", email: "", mobile: "" }, emergency: { name: "", phone: "" }, children: [], agree: false },
+  }));
+  Element.prototype.scrollIntoView = jest.fn();
+  await openAt("/freewheelerz/book?back=1", twoClubs());
+  expect(await screen.findByText("Bravo Primary School")).toBeInTheDocument();
+  expect(screen.getByLabelText("Your full name").value).toBe("Sam Parent");
+});
+
+test("the terms and privacy links carry the club, and the way back carries it too", async () => {
+  window.localStorage.clear();
+  await openAt("/freewheelerz/book/?club=bravo-1", twoClubs());
+  await screen.findByText("Bravo Primary School");
+  expect(screen.getByRole("link", { name: "booking terms" }).getAttribute("href")).toBe("/freewheelerz/terms?from=book&club=bravo-1");
+  expect(screen.getByRole("link", { name: "privacy notice" }).getAttribute("href")).toBe("/freewheelerz/privacy?from=book&club=bravo-1");
+});
+
+test("'Back to your booking' on the terms page goes to that club's form", async () => {
+  render(
+    <MemoryRouter initialEntries={["/freewheelerz/terms?from=book&club=bravo-1"]}>
+      <FwDocPage seoTitle="t" seoDescription="d" heading="Terms" body="Some terms." />
+    </MemoryRouter>
+  );
+  expect((await screen.findByRole("link", { name: /Back to your booking/ })).getAttribute("href")).toBe("/freewheelerz/book?back=1&club=bravo-1");
+});
+
+test("a school that isn't open yet shows no form, and lists the schools that are open", async () => {
+  window.localStorage.clear();
+  const data = { ...twoClubs(), clubs: [club("alpha-1", "Alpha Primary School"), club("bravo-1", "Bravo Primary School", true)] };
+  await openAt("/freewheelerz/book/?club=bravo-1", data);
+  expect(await screen.findByText(/Booking isn't open for Bravo Primary School/)).toBeInTheDocument();
+  expect(screen.queryByText("Your details")).toBeNull();
+  expect(screen.getByRole("link", { name: /Alpha Primary School/ })).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /Bravo Primary School/ })).toBeNull();
+});
+
+test("adding a second school that is still closed changes nothing for parents using the old link", async () => {
+  window.localStorage.clear();
+  const data = { ...twoClubs(), clubs: [club("alpha-1", "Alpha Primary School"), club("bravo-1", "Bravo Primary School", true)] };
+  await openAt("/freewheelerz/book/", data);
+  expect(await screen.findByText("Alpha Primary School")).toBeInTheDocument();
+  expect(screen.getByText("Your details")).toBeInTheDocument();
+  expect(screen.queryByText("Bravo Primary School")).toBeNull();
+});
+
+test("a full school still shows its form with the waiting list, not 'isn't open'", async () => {
+  window.localStorage.clear();
+  const full = club("bravo-1", "Bravo Primary School");
+  full.sessions[0] = { ...full.sessions[0], placesLeft: 0, open: false, closed: false };
+  await openAt("/freewheelerz/book/?club=bravo-1", { ...twoClubs(), clubs: [club("alpha-1", "Alpha Primary School"), full] });
+  expect(await screen.findByText(/to join the waiting list/)).toBeInTheDocument();
+});
+
+test("a booking is sent for the school in the link, not the first one in the Sheet", async () => {
+  window.localStorage.clear();
+  createBooking.mockResolvedValue({ ok: false, error: "stop here" });
+  await openAt("/freewheelerz/book/?club=bravo-1", twoClubs());
+  await screen.findByText("Bravo Primary School");
+  const type = (label, value, i = 0) => fireEvent.change(screen.getAllByLabelText(label)[i], { target: { value } });
+  type("Your full name", "Sam Parent");
+  type("Email", "sam@example.com");
+  type("Mobile number", "07700 900123");
+  type("Name", "Alex Other");
+  type("Phone number", "07700 900456");
+  type("First name", "Robin");
+  type("Surname", "Parent");
+  type("Date of birth", "2023-03-05");
+  type("Name of school or nursery", "Bravo Primary School");
+  fireEvent.click(screen.getByLabelText(/I agree to the/));
+  fireEvent.click(screen.getByRole("button", { name: /Continue to secure payment/ }));
+  expect(await screen.findByText("stop here")).toBeInTheDocument();
+  expect(createBooking).toHaveBeenCalledTimes(1);
+  expect(createBooking.mock.calls[0][0]).toMatchObject({ clubId: "bravo-1", children: [{ firstName: "Robin", sessionId: "S1", yearGroup: "Nursery" }] });
+});
+
+import FwDocPage from "./FwDocPage";
+import { createBooking } from "./bookingApi";
 import { bookingHref } from "./Freewheelerz";
 
 test("a club's Book now button carries that club's booking id; a club without one links to the plain form", () => {

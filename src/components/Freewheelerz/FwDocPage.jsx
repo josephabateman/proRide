@@ -13,12 +13,16 @@ function FwDocPage({ seoTitle, seoDescription, heading, updated, body }) {
   // If the parent has a booking on the go, give them an obvious way back to it.
   // Worked out after the page loads, so it matches the pre-rendered page.
   const [booking, setBooking] = useState(false);
+  // The club they were booking, so "Back to your booking" returns to that club's form.
+  const [clubId, setClubId] = useState("");
   useEffect(() => {
-    setBooking(new URLSearchParams(search).get("from") === "book" || hasDraft());
+    const params = new URLSearchParams(search);
+    setBooking(params.get("from") === "book" || hasDraft());
+    setClubId(params.get("club") || "");
   }, [search]);
 
   const backToBooking = (
-    <Link to="/freewheelerz/book?back=1" className="fw-button fw-doc__to-booking">
+    <Link to={`/freewheelerz/book?back=1${clubId ? `&club=${encodeURIComponent(clubId)}` : ""}`} className="fw-button fw-doc__to-booking">
       <i className="fas fa-arrow-left" aria-hidden="true"></i> Back to your booking
     </Link>
   );
@@ -29,7 +33,7 @@ function FwDocPage({ seoTitle, seoDescription, heading, updated, body }) {
       <FwTopBar />
       <header className="fw-doc-head">
         <Link to="/freewheelerz" className="fw-doc-head__logo">
-          <img src={logo} alt="Freewheelerz" width="900" height="153" />
+          <img src={logo} alt="Freewheelerz" width="932" height="168" />
         </Link>
         <BrushStroke className="fw-title__brush fw-title__brush--small" />
       </header>

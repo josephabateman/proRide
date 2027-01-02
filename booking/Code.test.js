@@ -227,4 +227,85 @@ test("a live Stripe key is blocked until 'Allow LIVE payments' is yes", () => {
   assert(t.ctx.createBooking_(goodBody()).ok);
 });
 
+// ---- several schools --------------------------------------------------------------------------
+// Two schools use the same session names (S1, S2), so these check nothing leaks between them.
+
+const addSecondSchool = (t, open = "yes") => {
+  const common = ["bravo-1", "Bravo", "Bravo Primary School", "1 High Street (on the playground)", "Wednesday",
+    "2027-02-24, 2027-03-03, 2027-03-10, 2027-03-17"];
+  t.sheets.Clubs.rows.push(common.concat(["S1", "Session 1", "3.20–4.00pm", "For younger riders: Reception", "Reception", 2, 9, 6, open, "bravo-coach@example.com"]));
+  let n = 0;
+  t.ctx.Utilities.getUuid = () => `${String(++n).padStart(8, "0")}-0000-0000-0000-000000000000`; // a new booking ID each time
+};
+const bravoBody = (over = {}) => {
+  const b = goodBody({ clubId: "bravo-1", ...over });
+  b.children = [{ ...b.children[0], firstName: "Bo", dob: "2022-03-01", yearGroup: "Reception", school: "Bravo Primary School" }];
+  return b;
+};
+const bravoLeft = (t) => t.ctx.publicSessions_().clubs.find((c) => c.clubId === "bravo-1").sessions[0].placesLeft;
+const alphaLeft = (t) => t.ctx.publicSessions_().clubs.find((c) => c.clubId === "c1").sessions[0].placesLeft;
+
+test("two schools are listed separately, Cottingley first and unchanged", () => {
+  const before = JSON.stringify(setup().ctx.publicSessions_().clubs[0]);
+  const t = setup(); addSecondSchool(t);
+  const clubs = t.ctx.publicSessions_().clubs;
+  assert.strictEqual(clubs.map((c) => c.clubId).join(), "c1,bravo-1");
+  assert.strictEqual(JSON.stringify(clubs[0]), before);
+});
+
+test("the second school's own price, number of weeks and name go to Stripe (£9 x 4 = £36)", () => {
+  const t = setup(); addSecondSchool(t);
+  t.ctx.createBooking_(bravoBody());
+  assert.strictEqual(t.sheets.Bookings.rows[1][4], "bravo-1");
+  assert.strictEqual(t.sheets.Bookings.rows[1][11], 36);
+  assert.strictEqual(t.state.form["line_items[0][price_data][unit_amount]"], "3600");
+  assert(/Freewheelerz Bravo, Session 1: Bo/.test(t.state.form["line_items[0][price_data][product_data][name]"]));
+  assert(/4 sessions, Wednesdays 3\.20–4\.00pm/.test(t.state.form["line_items[0][price_data][product_data][description]"]));
+});
+
+test("places are counted for each school on its own, and one school filling up doesn't close the other", () => {
+  const t = setup(); addSecondSchool(t);
+  t.ctx.createBooking_(bravoBody()); t.ctx.createBooking_(bravoBody());
+  assert.strictEqual(bravoLeft(t), 0);
+  assert.strictEqual(alphaLeft(t), 15);
+  throwsUser(() => t.ctx.createBooking_(bravoBody()), /now full/);
+  assert(t.ctx.createBooking_(goodBody()).ok);
+  assert.strictEqual(alphaLeft(t), 14);
+});
+
+test("each school's year groups apply only to it", () => {
+  const t = setup(); addSecondSchool(t);
+  throwsUser(() => t.ctx.createBooking_(goodBody({ clubId: "bravo-1" })), /isn't in a year group this club is for \(Reception\)/);
+});
+
+test("a second school set to 'no' can't be booked, and Cottingley still can", () => {
+  const t = setup(); addSecondSchool(t, "no");
+  throwsUser(() => t.ctx.createBooking_(bravoBody()), /isn't open for booking/);
+  assert(t.ctx.createBooking_(goodBody()).ok);
+});
+
+test("the confirmation for the second school names that school, its day and its dates", () => {
+  const t = setup(); addSecondSchool(t);
+  t.ctx.createBooking_(bravoBody()); t.state.paid = true;
+  const r = t.ctx.confirmFromReturn_("cs_test_abc123");
+  assert.strictEqual(r.venue, "Bravo Primary School");
+  assert.strictEqual(r.day, "Wednesday");
+  assert.strictEqual(r.sessionCount, 4);
+  const mail = t.sent.find((m) => m.to === "pat@example.com");
+  assert(/Bravo Primary School/.test(mail.htmlBody) && /3\.20–4\.00pm/.test(mail.htmlBody) && !/Cottingley/.test(mail.htmlBody), "parent email mixes schools");
+});
+
+test("each coach's register has only their own school's children", () => {
+  const t = setup(); addSecondSchool(t);
+  const today = new Date().toISOString().slice(0, 10);
+  t.sheets.Clubs.rows.slice(1).forEach((r) => { r[5] = today; }); // both schools run today
+  t.ctx.createBooking_(goodBody()); t.ctx.createBooking_(bravoBody());
+  t.sheets.Bookings.rows.slice(1).forEach((r) => { r[2] = "PAID"; });
+  t.ctx.sendTodaysRegisters();
+  const a = t.sent.find((m) => m.to === "coach@example.com"), b = t.sent.find((m) => m.to === "bravo-coach@example.com");
+  assert(a && b, "both coaches should get a register");
+  assert(/Ella/.test(a.htmlBody) && !/>Bo /.test(a.htmlBody));
+  assert(/>Bo /.test(b.htmlBody) && !/Ella/.test(b.htmlBody));
+});
+
 console.log(`\n${passed} backend checks passed` + (process.exitCode ? ", with failures above" : ""));
