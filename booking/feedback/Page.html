@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Freewheelerz</title>
+<style>
+  * { box-sizing:border-box; }
+  body { margin:0; background:#f4f7fa; }
+  .fb { max-width:560px; margin:0 auto; padding:16px 16px 48px; font:17px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:#1c2733; }
+  .fb h1 { font-size:1.4rem; margin:8px 0 2px; } .fb p { margin:6px 0; }
+  .fb .muted { color:#5d6b7a; font-size:.95rem; }
+  .fb fieldset { border:1px solid #dde3ea; border-radius:12px; background:#fff; padding:12px 14px 14px; margin:14px 0 0; min-width:0; }
+  .fb legend { font-weight:700; padding:0 4px; }
+  .fb label.pick { display:flex; gap:12px; align-items:center; min-height:46px; padding:6px 10px; border:1px solid #dde3ea; border-radius:10px; margin-top:8px; }
+  .fb label.pick input { width:22px; height:22px; margin:0; flex:none; }
+  .fb label.text { display:block; font-weight:600; margin:10px 0 4px; }
+  .fb input[type=text], .fb textarea { width:100%; font:inherit; padding:10px; border:1px solid #8d9aa8; border-radius:10px; background:#fff; color:inherit; }
+  .fb textarea { min-height:84px; }
+  .fb button { width:100%; margin-top:18px; font:inherit; font-weight:700; color:#fff; background:#1d6fb8; border:0; border-radius:12px; padding:14px; cursor:pointer; }
+  .fb button:disabled { opacity:.5; }
+  .fb .err { background:#fbe3e0; color:#7d1f15; border-radius:10px; padding:10px 12px; margin-top:14px; }
+  .fb .ok { background:#dff3e8; color:#14532d; border-radius:12px; padding:18px; }
+</style>
+</head>
+<body>
+<main class="fb" id="fb"></main>
+<script>
+(function () {
+  "use strict";
+  var D = __DATA__;
+  var root = document.getElementById("fb");
+  function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
+  function radios(name, list) { return list.map(function (v) { return '<label class="pick"><input type="radio" name="' + name + '" value="' + esc(v) + '"> ' + esc(v) + "</label>"; }).join(""); }
+  function area(id, label, hint) { return '<label class="text" for="' + id + '">' + esc(label) + '</label><textarea id="' + id + '" placeholder="' + esc(hint || "") + '"></textarea>'; }
+  function picked(name) { var el = root.querySelector('input[name="' + name + '"]:checked'); return el ? el.value : ""; }
+  function ticked(id) { var el = root.querySelector("#" + id); return !!(el && el.checked); }
+  function val(id) { var el = root.querySelector("#" + id); return el ? el.value : ""; }
+
+  function coach() {
+    var h = "<h1>How did today go?</h1><p class=\"muted\">" + esc(D.club) + ", " + esc(D.date) + "</p>";
+    if (D.again) h += '<p class="muted">You\'ve already sent a report for this day. Sending this one replaces it.</p>';
+    h += '<fieldset><legend>Who came?</legend><p class="muted">Untick anyone who didn\'t come.</p>';
+    D.sessions.forEach(function (s) {
+      h += "<p><b>" + esc(s.name) + "</b></p>" + (s.kids.length ? s.kids.map(function (k) {
+        return '<label class="pick"><input type="checkbox" name="here" value="' + esc(k.id) + '" checked> ' + esc(k.name) + "</label>"; }).join("") : '<p class="muted">Nobody booked.</p>');
+    });
+    h += "</fieldset><fieldset><legend>How did it go?</legend>" + radios("went", D.went) + "</fieldset>";
+    h += "<fieldset><legend>Any accident, injury or concern?</legend>" + radios("accident", ["No", "Yes"]) +
+      '<div id="acc" hidden>' + area("accnotes", "What happened, and who was told?", "") + '<p class="muted">Please ring Phil too, and make sure the school knows.</p></div></fieldset>';
+    h += "<fieldset><legend>Anything else?</legend>" + area("support", "Any child who needs extra support, or a different session?") + area("next", "Anything to change next week?") +
+      '<label class="text" for="coach">Your name</label><input type="text" id="coach" value="' + esc(D.coach) + '"></fieldset>';
+    return h + foot("Send report");
+  }
+  function parent() {
+    var who = D.kids.length === 1 ? D.kids[0] : "your children";
+    var h = "<h1>" + (D.last ? "How was Freewheelerz?" : "How did it go?") + "</h1><p class=\"muted\">" + esc(D.club) + (D.last ? "" : ", " + esc(D.date)) + "</p>";
+    h += "<fieldset><legend>" + esc(D.last ? "How would you rate the club?" : "How did " + who + " find it?") + "</legend>" + radios("answer", D.answers) + "</fieldset>";
+    if (D.last) h += "<fieldset><legend>Would you book again?</legend>" + radios("again", D.again) + "</fieldset>";
+    h += "<fieldset><legend>Anything to add?</legend>" + area("comment", D.last ? "What did you like, and what could be better?" : "Anything we should know or change?") +
+      '<label class="pick"><input type="checkbox" id="contact"> Please get in touch with me</label>' +
+      (D.last ? '<label class="pick"><input type="checkbox" id="quote"> You can use my comment in publicity, without my name or my child\'s</label>'
+        : '<label class="pick"><input type="checkbox" id="stop"> Please don\'t ask me for feedback again</label>') + "</fieldset>";
+    return h + foot("Send");
+  }
+  function foot(label) { return '<div id="err" role="alert"></div><button type="button" id="send">' + label + "</button>"; }
+  function fail(m) { root.querySelector("#err").innerHTML = '<p class="err">' + esc(m) + "</p>"; }
+
+  function send() {
+    var fn, p;
+    if (D.kind === "coach") {
+      var a = picked("accident");
+      fn = "sendCoachReport";
+      p = { c: D.c, d: D.d, k: D.k, coach: val("coach"), went: picked("went"), accident: a === "Yes" ? true : a === "No" ? false : null, accidentNotes: val("accnotes"),
+        support: val("support"), next: val("next"), here: Array.prototype.map.call(root.querySelectorAll('input[name="here"]:checked'), function (x) { return x.value; }) };
+    } else {
+      fn = "sendParentFeedback";
+      p = { b: D.b, s: D.s, k: D.k, answer: picked("answer"), again: picked("again"), comment: val("comment"), contact: ticked("contact"), quote: ticked("quote"), stop: ticked("stop") };
+    }
+    var b = root.querySelector("#send");
+    b.disabled = true; root.querySelector("#err").innerHTML = "";
+    google.script.run.withSuccessHandler(function (r) {
+      var next = r && r.next;
+      root.innerHTML = '<div class="ok"><h1>Thank you</h1><p>' + (D.kind === "coach" ? "Your report has been sent." : "Your feedback has been sent. It really helps.") + "</p></div>" +
+        (next ? '<fieldset><legend>Coming again?</legend><p>Booking is open for the next block, which starts on ' + esc(next.starts) + '.</p><p><a href="' + esc(next.url) + '">Book the next block</a></p></fieldset>' : "");
+      window.scrollTo(0, 0);
+    }).withFailureHandler(function (e) {
+      b.disabled = false; fail(String((e && e.message) || e).replace(/^(Uncaught )?Error:\s*/, ""));
+    })[fn](p);
+  }
+
+  if (D.kind === "coach") root.innerHTML = coach();
+  else if (D.kind === "parent") root.innerHTML = parent();
+  else { root.innerHTML = '<h1>This link isn\'t working</h1><p>It may have expired. Please email <a href="mailto:freewheelerzclub@gmail.com">freewheelerzclub@gmail.com</a>.</p>'; return; }
+  root.querySelector("#send").addEventListener("click", send);
+  root.addEventListener("change", function (e) { if (e.target.name === "accident") root.querySelector("#acc").hidden = e.target.value !== "Yes"; });
+})();
+</script>
+</body>
+</html>

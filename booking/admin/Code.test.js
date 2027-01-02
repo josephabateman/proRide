@@ -162,7 +162,7 @@ test("a new club adds one row per session, closed, with plain-text dates and a u
   const rows = t.sheets.Clubs.rows.slice(3);
   assert.strictEqual(rows.length, 2);
   assert.deepStrictEqual(rows[0].slice(0, 7), ["poplar-street-" + wed(0).slice(0, 4) + "-1", "Poplar Street", "Poplar Street Primary School", "Poplar Street, Audenshaw M34 5AB (in the hall)", "Wednesday", [wed(0), wed(1), wed(2)].join(", "), "S1"]);
-  assert.deepStrictEqual(rows[1].slice(6, 16), ["S2", "Session 2", "4.15–4.55pm", "For older riders: Reception and Year 1", "Reception, Year 1", 12, 8, 7, "no", "admin@proridecoaching.co.uk"]);
+  assert.deepStrictEqual(rows[1].slice(6, 16), ["S2", "Session 2", "4.15–4.55pm", "For older riders: Reception and Year 1", "Reception, Year 1", 12, 8, 7, "no", "freewheelerzclub@gmail.com"]);
   assert.ok(t.sheets.Clubs.formats.some((f) => f.col === 1 && f.nc === 11 && f.f === "@"), "text columns are set to plain text before writing");
   assert.ok(/new club/.test(t.sheets.Log.rows[1][1]));
   // the public booking side reads the same tab: the new club must group into one club with two sessions
@@ -233,6 +233,34 @@ test("new club: dates may skip a half-term week", () => {
   const t = boot(); seed(t);
   const c = goodClub(); c.dates = [wed(0), wed(1), wed(3), wed(4)];
   assert.strictEqual(t.api("api_newClub", c).ok, true);
+});
+
+// ---- school details, emails and feedback ---------------------------------------------------------
+test("school details: saved once per school, phone kept as text, and the coach's email changes on every session", () => {
+  const t = boot(); seed(t);
+  const d = { contactName: "Mrs Head", contactEmail: "head@example.com", contactPhone: "01274 000000", coachName: "Kate", space: "Outdoors", charge: "12.5", arrival: "Side gate", notes: "=1+1", coachEmail: "kate@example.com" };
+  t.api("api_saveDetails", "cot-2027-1", d); t.api("api_saveDetails", "cot-2027-1", { ...d, coachName: "Kate B" });
+  const rows = t.sheets["School details"].rows; assert.strictEqual(rows.length, 2, "one row, updated not repeated");
+  assert.deepStrictEqual(rows[1].slice(0, 9), ["cot-2027-1", "Mrs Head", "head@example.com", "01274 000000", "Kate B", "Outdoors", 12.5, "Side gate", "'=1+1"]);
+  const c = t.api("api_clubs").clubs; assert.strictEqual(c[0].details.contactName, "Mrs Head"); assert.strictEqual(c[0].coachEmail, "kate@example.com");
+  assert.deepStrictEqual(t.sheets.Clubs.rows.slice(1).map((r) => r[15]), ["kate@example.com", "kate@example.com"]);
+});
+test("school details: bad emails, places and charges are refused and nothing is saved", () => {
+  const t = boot(); seed(t);
+  for (const bad of [{ contactEmail: "nope" }, { coachEmail: "nope" }, { space: "Moon" }, { charge: "-1" }, { charge: "lots" }]) assert.throws(() => t.api("api_saveDetails", "cot-2027-1", bad));
+  assert.throws(() => t.api("api_saveDetails", "other", {}), /Club not found/); assert.ok(!t.sheets["School details"]);
+});
+test("automatic emails can't be turned on before they're set up, and each switch is separate", () => {
+  const t = boot(); seed(t);
+  assert.throws(() => t.api("api_setEmails", "reminders", true), /set up/); assert.throws(() => t.api("api_setEmails", "feedback", true), /set up/); assert.throws(() => t.api("api_setEmails", "toString", true), /not found/);
+  t.sheets.Settings.rows.push(["Feedback app address", "https://example.test/exec"], ["Feedback link key (keep private)", "k".repeat(64)]);
+  t.api("api_setEmails", "reminders", true); let f = t.api("api_feedback"); assert.deepStrictEqual([f.reminders, f.on, f.endsOnly], [true, false, false]);
+  t.api("api_setEmails", "feedback", true); t.api("api_setEmails", "endsOnly", true); t.api("api_setEmails", "reminders", false);
+  f = t.api("api_feedback"); assert.deepStrictEqual([f.reminders, f.on, f.endsOnly], [false, true, true]);
+});
+test("only an allowed person can use the new functions", () => {
+  const t = boot({ email: "stranger@example.com" }); seed(t);
+  for (const [n, ...a] of [["api_saveDetails", "cot-2027-1", {}], ["api_feedback"], ["api_setEmails", "feedback", false], ["api_setDealt", "report", "x", true]]) assert.throws(() => t.api(n, ...a), /Not allowed/, n);
 });
 
 // ---- the page itself --------------------------------------------------------------------------

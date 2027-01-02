@@ -16,17 +16,28 @@
  */
 
 var SHEET_ID = "1XjNM_hzAm9aJA5EVox-aH2Sohfow6nhSncJImuUabc0";
-var TAB = { clubs: "Clubs", bookings: "Bookings", children: "Children", settings: "Settings", log: "Log" };
+var TAB = { clubs: "Clubs", bookings: "Bookings", children: "Children", settings: "Settings", log: "Log",
+  details: "School details", reports: "Coach reports", parents: "Parent feedback" };
 var TZ = "Europe/London";
 var SITE = "https://proridecoaching.co.uk";
 var ADMIN_USERS_SETTING = "Admin app users (comma separated emails)";
-var DEFAULT_COACH_EMAIL = "admin@proridecoaching.co.uk";
+var DEFAULT_COACH_EMAIL = "freewheelerzclub@gmail.com";
 
 var CLUB_HEADERS = [
   "Club ID", "Club name", "Venue", "Address", "Day", "Session dates (YYYY-MM-DD, comma separated)",
   "Session ID", "Session name", "Time", "Ages", "Year groups", "Places",
   "Price per session (£)", "Sibling price per session (£)", "Open for booking (yes/no)", "Coach email"
 ];
+// Kept in their own tab, never read by the booking system or shown to parents.
+var DETAIL_HEADERS = ["Club ID", "Contact name", "Contact email", "Contact phone", "Coach name", "Where it runs",
+  "School charge per week (£)", "Arrival and collection", "Notes", "Updated"];
+var SPACES = ["Indoors", "Outdoors", "Outdoors, indoors if wet"];
+// Shared with the feedback app (booking/feedback), which creates the link key and address when it is set up.
+var FEEDBACK_ON = "Feedback emails on (yes/no)";
+var FEEDBACK_URL = "Feedback app address";
+var FEEDBACK_KEY = "Feedback link key (keep private)";
+var REMINDERS_ON = "Reminder emails on (yes/no)";
+var FEEDBACK_OFTEN = "Ask parents for feedback (every session / first and last)";
 var YEAR_GROUPS = ["Nursery", "Reception", "Year 1", "Year 2"];
 var DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 var PAID_STATES = ["PAID", "PART REFUNDED", "REFUNDED"];
@@ -213,7 +224,7 @@ function api_overview() {
   return { ok: true, user: me, now: stamp_(now),
     totals: { paidBookings: paidBookings, children: liveChildren, taken: pounds_(taken), refunded: pounds_(refunded),
       net: pounds_(taken - refunded), testBookings: test.length },
-    clubs: clubs, recent: recent };
+    lookAt: toLookAt_(), clubs: clubs, recent: recent };
 }
 
 // ---------------------------------------------------------------------------
@@ -290,8 +301,153 @@ function api_register(clubId) {
 
 function api_clubs() {
   requireAdmin_();
+  var details = details_();
   return { ok: true, today: Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd"), yearGroups: YEAR_GROUPS, days: DAYS,
-    defaultCoachEmail: DEFAULT_COACH_EMAIL, clubs: groupClubs_() };
+    spaces: SPACES, defaultCoachEmail: DEFAULT_COACH_EMAIL,
+    clubs: groupClubs_().map(function (c) { c.details = details[c.clubId] || null; return c; }) };
+}
+
+// ---------------------------------------------------------------------------
+// School details: who to ring, which coach, what the school charges. Only for Phil and Caroline.
+// ---------------------------------------------------------------------------
+
+function details_() {
+  var by = {};
+  rows_(TAB.details).forEach(function (r) {
+    if (!r["Club ID"]) return;
+    by[str_(r["Club ID"])] = { contactName: str_(r["Contact name"]), contactEmail: str_(r["Contact email"]),
+      contactPhone: str_(r["Contact phone"]), coachName: str_(r["Coach name"]), space: str_(r["Where it runs"]),
+      charge: num_(r["School charge per week (£)"]), arrival: str_(r["Arrival and collection"]), notes: str_(r["Notes"]), _row: r._row };
+  });
+  return by;
+}
+
+/** Checks the "only you see this" part of the form. Everything in it can be left blank. */
+function checkDetails_(d) {
+  d = d || {};
+  var email = String(d.contactEmail || "").trim();
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error("The school contact's email doesn't look right.");
+  var space = String(d.space || "").trim();
+  if (space && SPACES.indexOf(space) < 0) throw new Error("Please choose where it runs from the list.");
+  var charge = String(d.charge == null ? "" : d.charge).trim() === "" ? 0 : Number(d.charge);
+  if (!(charge >= 0 && charge <= 500)) throw new Error("The school's charge must be between £0 and £500 a week.");
+  return { contactName: cell_(d.contactName, 80), contactEmail: cell_(email, 120), contactPhone: cell_(d.contactPhone, 30),
+    coachName: cell_(d.coachName, 60), space: space, charge: charge, arrival: cell_(d.arrival, 500), notes: cell_(d.notes, 1000) };
+}
+
+function writeDetails_(clubId, d) {
+  var book = ss_(), sh = book.getSheetByName(TAB.details);
+  if (!sh) {
+    sh = book.insertSheet(TAB.details);
+    sh.getRange(1, 1, 1, DETAIL_HEADERS.length).setValues([DETAIL_HEADERS]);
+  }
+  var old = details_()[clubId];
+  var row = old ? old._row : sh.getLastRow() + 1;
+  // Plain text, so the Sheet can't drop the 0 from a phone number. The charge stays a number.
+  sh.getRange(row, 1, 1, 6).setNumberFormat("@");
+  sh.getRange(row, 1, 1, DETAIL_HEADERS.length).setValues([[clubId, d.contactName, d.contactEmail, d.contactPhone,
+    d.coachName, d.space, d.charge, d.arrival, d.notes, new Date()]]);
+}
+
+function api_saveDetails(clubId, d) {
+  var me = requireAdmin_();
+  var clean = checkDetails_(d), coachEmail = String((d && d.coachEmail) || "").trim();
+  if (coachEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(coachEmail)) throw new Error("The coach's email doesn't look right.");
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    if (!clubRows_().some(function (s) { return s.clubId === clubId; })) throw new Error("Club not found");
+    writeDetails_(clubId, clean);
+    if (coachEmail) {
+      var col = CLUB_HEADERS.indexOf("Coach email") + 1, sh = ss_().getSheetByName(TAB.clubs);
+      clubRows_().forEach(function (s) { if (s.clubId === clubId && s.coachEmail !== coachEmail) sh.getRange(s._row, col).setValue(cell_(coachEmail, 120)); });
+    }
+    log_("admin: school details saved", clubId + " by " + me);
+    return { ok: true };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Feedback: coach reports and what parents said (collected by the separate feedback app)
+// ---------------------------------------------------------------------------
+
+/** The same private-link check the feedback app makes. Without the key nobody can work a link out. */
+function feedbackToken_(what, key) {
+  return Utilities.computeHmacSha256Signature(what, key).map(function (b) { return ("0" + (b & 255).toString(16)).slice(-2); })
+    .join("").slice(0, 32);
+}
+
+function api_feedback() {
+  requireAdmin_();
+  var key = setting_(FEEDBACK_KEY), url = setting_(FEEDBACK_URL), today = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd");
+  var reports = rows_(TAB.reports).filter(function (r) { return r["Club ID"]; }).map(function (r) {
+    return { clubId: str_(r["Club ID"]), club: str_(r["Club"]), date: str_(r["Date"]), coach: str_(r["Coach"]), came: num_(r["Came"]),
+      booked: num_(r["Booked"]), absent: str_(r["Absent"]), went: str_(r["How it went"]), support: str_(r["Support or session change"]),
+      accident: yes_(r["Accident or concern"]), accidentNotes: str_(r["Accident details"]), next: str_(r["For next week"]), sent: stamp_(r["Sent"]),
+      key: str_(r["Club ID"]) + "|" + str_(r["Date"]), look: reportNeedsLook_(r), dealt: yes_(r["Dealt with"]) };
+  }).sort(function (a, z) { return a.date < z.date ? 1 : a.date > z.date ? -1 : 0; });
+  var parents = rows_(TAB.parents).filter(function (r) { return r["Booking ID"]; }).map(function (r) {
+    return { club: str_(r["Club"]), parent: str_(r["Parent"]), ref: str_(r["Booking ID"]), which: str_(r["When"]), date: str_(r["Session date"]), answer: str_(r["Answer"]),
+      again: str_(r["Book again"]), comment: str_(r["Comment"]), contact: yes_(r["Please get in touch"]), quote: yes_(r["OK to quote"]), sent: stamp_(r["Sent"]),
+      key: str_(r["Booking ID"]) + "|" + str_(r["Session date"]), look: parentNeedsLook_(r), dealt: yes_(r["Dealt with"]) };
+  }).sort(function (a, z) { return a.sent < z.sent ? 1 : -1; });
+  var done = {};
+  reports.forEach(function (r) { done[r.clubId + "|" + r.date] = true; });
+  // Club days that have been and have no report yet, newest first, each with the coach's private link.
+  var missing = [];
+  groupClubs_().forEach(function (c) {
+    c.dates.forEach(function (d) {
+      if (d > today || done[c.clubId + "|" + d] || daysBetween_(d, today) > 7) return;
+      missing.push({ clubId: c.clubId, club: c.name, date: d,
+        link: key && url ? url + "?c=" + encodeURIComponent(c.clubId) + "&d=" + d + "&k=" + feedbackToken_("coach|" + c.clubId + "|" + d, key) : "" });
+    });
+  });
+  missing.sort(function (a, z) { return a.date < z.date ? 1 : -1; });
+  return { ok: true, ready: !!(key && url), on: yes_(setting_(FEEDBACK_ON)), reminders: yes_(setting_(REMINDERS_ON)),
+    endsOnly: /first/i.test(setting_(FEEDBACK_OFTEN)), reports: reports, parents: parents, missing: missing };
+}
+
+function daysBetween_(a, b) { return Math.round((new Date(b + "T12:00:00Z") - new Date(a + "T12:00:00Z")) / 864e5); }
+
+/** What needs Phil to do something: accidents, unhappy parents and parents who asked for a reply. */
+function reportNeedsLook_(r) { return yes_(r["Accident or concern"]) || str_(r["How it went"]) === "Poor"; }
+function parentNeedsLook_(r) {
+  return yes_(r["Please get in touch"]) || ["Not for them", "2 stars", "1 star"].indexOf(str_(r["Answer"])) >= 0;
+}
+function toLookAt_() {
+  return rows_(TAB.reports).filter(function (r) { return r["Club ID"] && reportNeedsLook_(r) && !yes_(r["Dealt with"]); }).length +
+    rows_(TAB.parents).filter(function (r) { return r["Booking ID"] && parentNeedsLook_(r) && !yes_(r["Dealt with"]); }).length;
+}
+
+/** Marks a coach report or a parent's answer as dealt with (or not). */
+function api_setDealt(kind, key, done) {
+  var me = requireAdmin_();
+  var name = kind === "report" ? TAB.reports : kind === "parent" ? TAB.parents : "", found = name && rows_(name).filter(function (r) {
+    return (kind === "report" ? str_(r["Club ID"]) + "|" + str_(r["Date"]) : str_(r["Booking ID"]) + "|" + str_(r["Session date"])) === key;
+  })[0];
+  if (!found) throw new Error("That feedback wasn't found. Press Refresh and try again.");
+  var sh = ss_().getSheetByName(name), col = sh.getDataRange().getValues()[0].indexOf("Dealt with") + 1;
+  if (!col) throw new Error("The feedback tab is missing its Dealt with column.");
+  sh.getRange(found._row, col).setValue(done ? "Yes" : "");
+  log_("admin: feedback " + (done ? "dealt with" : "reopened"), key + " by " + me);
+  return { ok: true };
+}
+
+/** Turns the automatic emails on or off: "reminders", "feedback", or "endsOnly" (ask after the first and last session only). */
+function api_setEmails(what, on) {
+  var me = requireAdmin_();
+  var names = { reminders: REMINDERS_ON, feedback: FEEDBACK_ON, endsOnly: FEEDBACK_OFTEN };
+  if (!Object.prototype.hasOwnProperty.call(names, what)) throw new Error("Setting not found");
+  if (on && what !== "endsOnly" && !(setting_(FEEDBACK_KEY) && setting_(FEEDBACK_URL))) throw new Error("The automatic emails haven't been set up yet.");
+  var name = names[what], value = what === "endsOnly" ? (on ? "first and last" : "every session") : (on ? "yes" : "no");
+  var sh = ss_().getSheetByName(TAB.settings);
+  var found = rows_(TAB.settings).filter(function (r) { return String(r["Setting"]).trim() === name; })[0];
+  if (found) sh.getRange(found._row, 2).setValue(value);
+  else sh.appendRow([name, value]);
+  log_("admin: " + name, value + " by " + me);
+  return { ok: true };
 }
 
 /** Opens or closes booking. Leave sessionId empty to do every session of the club. */
@@ -389,6 +545,7 @@ function api_newClub(f) {
     var existing = clubRows_();
     var today = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd");
     var c = checkNewClub_(f, existing.map(function (s) { return s.clubId; }), today);
+    var details = checkDetails_(f && f.details); // checked before anything is written
     var again = existing.filter(function (s) {
       return s.clubName.toLowerCase() === c.clubName.toLowerCase() && s.dates[0] === c.dates[0];
     })[0];
@@ -403,6 +560,7 @@ function api_newClub(f) {
     // Keep dates, times and ages as plain text (the Sheet would turn something like "6-7" into a date).
     sh.getRange(first, 1, rows.length, 11).setNumberFormat("@");
     sh.getRange(first, 1, rows.length, CLUB_HEADERS.length).setValues(rows);
+    writeDetails_(c.clubId, details);
     log_("admin: new club", c.clubId + " (" + c.clubName + ", " + rows.length + " sessions, " + (c.open ? "open" : "closed") + ") by " + me);
     return { ok: true, clubId: c.clubId, slug: c.slug, sessions: rows.length, open: c.open };
   } finally {

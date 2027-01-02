@@ -3,6 +3,7 @@
 const fs = require("fs");
 const vm = require("vm");
 const path = require("path");
+const crypto = require("crypto");
 const { execFileSync } = require("child_process");
 
 execFileSync("node", [path.join(__dirname, "build.js")], { stdio: "pipe" });
@@ -33,6 +34,8 @@ function makeSheet(headers) {
   };
 }
 
+function emptySheet() { const s = makeSheet([]); s.rows.length = 0; return s; }
+
 function boot(opts = {}) {
   const sheets = {
     Clubs: makeSheet(CLUB_HEADERS), Bookings: makeSheet(BOOKING_HEADERS), Children: makeSheet(CHILD_HEADERS),
@@ -42,6 +45,8 @@ function boot(opts = {}) {
   const ctx = {
     console, Date, Math, JSON, String, Number, Object, Array, RegExp, isNaN,
     Utilities: {
+      // Apps Script returns signed bytes, so this does too.
+      computeHmacSha256Signature: (v, k) => Array.from(crypto.createHmac("sha256", k).update(v).digest()).map((b) => (b > 127 ? b - 256 : b)),
       formatDate: (d, tz, fmt) => {
         const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit",
           hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(d).reduce((a, x) => ((a[x.type] = x.value), a), {});
@@ -51,7 +56,7 @@ function boot(opts = {}) {
     },
     Session: { getActiveUser: () => ({ getEmail: () => state.email }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
-    SpreadsheetApp: { openById: () => ({ getSheetByName: (n) => sheets[n] || null, getOwner: () => ({ getEmail: () => "Owner@Example.com" }) }) },
+    SpreadsheetApp: { openById: () => ({ getSheetByName: (n) => sheets[n] || null, insertSheet: (n) => (sheets[n] = emptySheet()), getOwner: () => ({ getEmail: () => "Owner@Example.com" }) }) },
     HtmlService: {
       createHtmlOutput: (html) => {
         const o = { html, title: "", meta: {}, setTitle(t) { o.title = t; return o; }, addMetaTag(k, v) { o.meta[k] = v; return o; }, setFaviconUrl() { return o; } };
@@ -108,4 +113,4 @@ function seed(t) {
 }
 
 
-module.exports = { boot, seed, BOOKING_HEADERS, CHILD_HEADERS, CLUB_HEADERS, DAY, now };
+module.exports = { boot, seed, makeSheet, emptySheet, BOOKING_HEADERS, CHILD_HEADERS, CLUB_HEADERS, DAY, now };
