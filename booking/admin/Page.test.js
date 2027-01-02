@@ -243,6 +243,12 @@ async function test(name, fn) {
     p.click(p.d.querySelector('[data-what="endsOnly"]')); await p.until(() => /After the first and last session only/.test(p.text()), "how often");
   });
 
+  await test("tapping quickly between tabs shows the last one, with no error", async () => {
+    const t = boot(); seed(t); const p = await open(t);
+    for (const n of ["clubs", "feedback", "registers", "overview", "bookings"]) p.tab(n);
+    await sleep(200); assert.ok(p.d.getElementById("q"), p.text().slice(0, 200)); assert.ok(!p.d.querySelector(".banner.err"));
+  });
+
   await test("a person who isn't allowed sees a clear message, not data", async () => {
     const t = boot({ email: "stranger@example.com" }); seed(t);
     const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://example.test/", beforeParse(w) { w.google = { script: { run: runner(t) } }; } });

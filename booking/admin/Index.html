@@ -121,6 +121,13 @@
     if (isNaN(d)) return iso;
     return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   }
+  // "Mon 11 Jan, 18 Jan, 25 Jan 2027": short enough for a phone.
+  function dateList_(list) {
+    return list.map(function (iso, i) {
+      var d = new Date(iso + "T12:00:00Z"), last = i === list.length - 1;
+      return isNaN(d) ? iso : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: last ? "numeric" : undefined, timeZone: "UTC" });
+    }).join(", ");
+  }
   function phoneHref(p) { return "tel:" + String(p || "").replace(/[^\d+]/g, ""); }
   function emailOk(e) { return /^[^@\s<>"']+@[^@\s<>"']+\.[^@\s<>"']+$/.test(e || ""); }
   function call(name) {
@@ -158,7 +165,9 @@
     el.hidden = false;
     el.textContent = d.totals.testBookings > 0 && d.totals.paidBookings === 0 ? "TEST DATA" : "LIVE";
   }
+  var visit = 0;
   function go(tab, force) {
+    var mine = ++visit; // tapping another tab before this one has loaded: only the last one is drawn
     state.tab = tab;
     Array.prototype.forEach.call(document.querySelectorAll("#tabs button"), function (b) {
       b.className = b.getAttribute("data-tab") === tab ? "on" : "";
@@ -168,7 +177,8 @@
     document.getElementById("view").innerHTML = banner() + '<p class="muted">Loading…</p>';
     return load(need, force).then(function () {
       if (tab === "registers" && !state.register) return loadRegister();
-    }).then(render).catch(function (e) {
+    }).then(function () { if (mine === visit) render(); }).catch(function (e) {
+      if (mine !== visit) return;
       say("err", errText(e));
       document.getElementById("view").innerHTML = banner();
     });
@@ -304,7 +314,7 @@
     state.clubs.clubs.forEach(function (c) {
       var anyOpen = c.sessions.some(function (s) { return s.open; });
       h += '<article class="panel"><div class="row"><h2>' + esc(c.name) + "</h2>" + (anyOpen ? chip("OPEN", "green") : chip("CLOSED")) + "</div>" +
-        '<div class="muted">' + esc(c.venue) + "<br>" + esc(c.address) + "<br>" + esc(c.day) + "s: " + esc(c.dates.map(dateText).join(", ")) + "</div>";
+        '<div class="muted">' + esc(c.venue) + "<br>" + esc(c.address) + "<br>" + esc(c.day) + "s: " + esc(dateList_(c.dates)) + "</div>";
       c.sessions.forEach(function (s) {
         h += '<div class="sess"><div class="row"><div><b>' + esc(s.sessionName) + "</b> " + esc(s.time) + '<div class="muted">' + esc(s.ages) + " · " + s.places + " places · " + money(s.price) + " (siblings " + money(s.siblingPrice) + ")</div></div>" +
           '<button class="btn ' + (s.open ? "light" : "") + '" type="button" data-act="setopen" data-club="' + esc(c.clubId) + '" data-session="' + esc(s.sessionId) + '" data-open="' + (s.open ? "0" : "1") + '">' + (s.open ? "Close" : "Open") + "</button></div></div>";
@@ -414,7 +424,7 @@
   function viewCheck() {
     var f = state.form, p = payload();
     var h = banner() + "<h2>Check the details</h2><div class=\"panel\"><b>" + esc(p.clubName) + "</b><br>" + esc(p.venue) + "<br>" + esc(p.address) + "<br>" +
-      esc(p.day) + "s: " + esc(p.dates.map(dateText).join(", ")) + "<br>" + money(p.price) + " a session, siblings " + money(p.siblingPrice) + "<br>Register goes to: " + esc(p.coachEmail || state.clubs.defaultCoachEmail) + "</div>";
+      esc(p.day) + "s: " + esc(dateList_(p.dates)) + "<br>" + money(p.price) + " a session, siblings " + money(p.siblingPrice) + "<br>Register goes to: " + esc(p.coachEmail || state.clubs.defaultCoachEmail) + "</div>";
     p.sessions.forEach(function (s, i) {
       h += '<div class="panel"><b>Session ' + (i + 1) + "</b>, " + esc(s.time) + "<br>" + esc(s.ages) + "<br>" + esc(s.yearGroups.join(", ")) + " · " + esc(s.places) + " places</div>";
     });

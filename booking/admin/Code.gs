@@ -308,7 +308,7 @@ function api_clubs() {
 }
 
 // ---------------------------------------------------------------------------
-// School details: who to ring, which coach, what the school charges. Only for Phil and Caroline.
+// School details: who to ring, which coach, what the school charges. Only for the people allowed into this app.
 // ---------------------------------------------------------------------------
 
 function details_() {
