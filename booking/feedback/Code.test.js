@@ -195,7 +195,7 @@ const FB = "Feedback emails on", RE = "Reminder emails on";
     p.pick("answer", "5 stars"); p.send(); assert.ok(/tell us about the next block/.test(p.text()));
     p.pick("again", "Yes please"); assert.strictEqual(p.d.getElementById("send").textContent, "Send, then book"); p.type("comment", "Brilliant"); p.send(); const r = rowsOf(t, "Parent feedback")[0];
     assert.deepStrictEqual([r.When, r["Book again"], r["OK to quote"]], ["Last session", "Yes please", "No"]); assert.strictEqual(t.sent.length, 0);
-    assert.ok(/One last step/.test(p.text()) && /club=cot-2027-2$/.test(p.d.querySelector("#fb a.go").href));
+    assert.ok(/One last step/.test(p.text()) && /Zed and Amy aren't booked in yet/.test(p.text()) && /club=cot-2027-2$/.test(p.d.querySelector("#fb a.go").href));
     t.state.now = "2027-02-09T10:00:00Z"; assert.strictEqual(t.due().length, 0, "no email about it: they didn't ask for one");
   });
   await test("next block not open yet: parents can ask to be told, and only they get one email when it opens", async () => {
