@@ -50,6 +50,8 @@ async function open(t, confirmAnswer = true) {
     click(el) { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); },
     type(el, value) { el.value = value; el.dispatchEvent(new w.Event("input", { bubbles: true })); el.dispatchEvent(new w.Event("change", { bubbles: true })); },
     tick(el, on) { el.checked = on; el.dispatchEvent(new w.Event("change", { bubbles: true })); },
+    // The Schools list is now part of Home: "clubs" opens the first school's page, as Phil would by tapping it.
+    async school(id) { await api.until(() => d.querySelector('[data-act="openschool"]'), "the schools"); api.click(d.querySelector('[data-act="openschool"]' + (id ? '[data-club="' + id + '"]' : ""))); await api.until(() => d.querySelector('[data-act="dates"]'), "the school's page"); },
     tab(name) { api.click(d.querySelector('#tabs button[data-tab="' + name + '"]')); },
   };
   await api.until(() => /Children booked/.test(api.text()) || /No schools yet/.test(api.text()), "the overview");
@@ -62,14 +64,26 @@ async function test(name, fn) {
 }
 
 (async () => {
-  await test("overview shows the numbers, a FULL session and a note about test bookings", async () => {
-    const t = boot(); seed(t); const p = await open(t);
-    const txt = p.text();
-    assert.ok(/Cottingley/.test(txt) && /£230\.00/.test(txt) && /£75\.00/.test(txt) && /£155\.00/.test(txt), txt);
-    assert.ok(/FULL/.test(txt), "session 2 has no places left");
-    assert.ok(/1 test booking is in the Sheet/.test(txt));
-    assert.ok(/Latest bookings/.test(txt) && /Dan Fox/.test(txt));
-    assert.ok(!p.d.getElementById("mode").hidden);
+  await test("home: three lists, each school's bookings and income, and a note about test bookings", async () => {
+    const t = boot(); seed(t); const C = t.sheets.Clubs.rows, add = (id, name, open, from) => { const r = C[1].slice(); r[0] = id; r[1] = name; r[14] = open; r[5] = [0, 7, 14].map((n) => new Date(Date.now() + (from + n) * 864e5).toISOString().slice(0, 10)).join(", "); C.push(r); };
+    add("run-1", "Runner", "no", -7); add("ready-1", "Readyschool", "no", 40); add("old-1", "Oldschool", "no", -60);
+    for (const [school, stage] of [["Agreed Primary", "Agreed"], ["Interested Primary", "Interested"], ["Cold Primary", "To contact"], ["No Primary", "Said no"]]) t.api("api_saveHost", { school, stage, start: stage === "Interested" ? "After Easter" : "" });
+    const p = await open(t), txt = p.text(), at = (w) => { const i = txt.indexOf(w); assert.ok(i >= 0, w + " missing: " + txt); return i; };
+    assert.ok(at("Running now (2)") < at("Cottingley") && at("Runner") < at("Ready to open (2)") && at("WEEK 2 OF 3") < at("Ready to open") && at("Ready to open") < at("Readyschool") && at("Readyschool") < at("Talking to (2)") && at("Agreed Primary") < at("Talking to"));
+    assert.ok(at("Interested Primary") < at("Cold Primary") && /Hoping to start: After Easter/.test(txt) && at("Finished blocks (1)") < at("Oldschool") && at("Said no for now (1)") < at("No Primary"));
+    assert.ok(/5Children booked/.test(txt) && /£155Income received/.test(txt) && /5 of 17 children£155 received/.test(txt) && /1 test booking is in the Sheet/.test(txt), txt); assert.ok(!p.d.getElementById("mode").hidden);
+    const none = boot(), q = await open(none); assert.ok(/No schools yet/.test(q.text()));
+  });
+  await test("drilling down: school, then who's coming, then one child with their feedback", async () => {
+    const t = boot(); seed(t); t.api("api_saveDetails", "cot-2027-1", { charge: "0", coachCost: "10" });
+    t.sheets["Coach reports"] = emptySheet(); t.sheets["Coach reports"].rows.push(["Sent", "Club ID", "Club", "Date", "Coach", "Came", "Booked", "Absent", "How it went", "Support or session change", "Accident or concern", "Accident details", "For next week", "Dealt with"], [new Date(), "cot-2027-1", "Cottingley", "2027-01-11", "Kate", "4", "5", "Ella S", "Good", "", "No", "", "", ""], [new Date(), "cot-2027-1", "Cottingley", "2027-01-18", "Kate", "5", "5", "", "Good", "", "No", "", "", ""]);
+    t.sheets["Parent feedback"] = emptySheet(); t.sheets["Parent feedback"].rows.push(["Sent", "Club ID", "Club", "Booking ID", "Parent", "Session date", "When", "Answer", "Book again", "Comment", "Please get in touch", "OK to quote", "Dealt with"], [new Date(), "cot-2027-1", "Cottingley", "FW-A", "Alice Smith", "2027-01-11", "Session 1 of 5", "We missed the session", "", "", "No", "No", ""], [new Date(), "cot-2027-1", "Cottingley", "FW-A", "Alice Smith", "2027-01-18", "Session 2 of 5", "Loved it", "", "She's braver already", "No", "No", ""], [new Date(), "other", "Other", "FW-Z", "Zoe Else", "2027-01-18", "Session 2 of 5", "Loved it", "", "Not this school", "No", "No", ""]);
+    const p = await open(t); await p.school("cot-2027-1"); const txt = p.text(); assert.ok(/5 of 17Children booked/.test(txt) && /£155Income received \(after £75 refunded\)/.test(txt) && /£105Left after costs/.test(txt) && /1 of 1Loved it/.test(txt), txt);
+    assert.ok(/3\.30–4\.10pm4 of 15/.test(txt) && /4\.15–4\.55pm1 of 2/.test(txt) && !/Tess|Max Lee|Not this school/.test(txt) && /other bookings \(refunded, unpaid or test\)/.test(txt), txt);
+    const row = [...p.d.querySelectorAll(".item")].find((x) => /Ella Smith/.test(x.textContent)); assert.ok(/came to 1 of 2/.test(row.textContent) && /LOVED IT/.test(row.textContent)); p.click(row.querySelector(".head")); assert.ok(row.classList.contains("open"));
+    assert.ok(row.querySelector('a[href="tel:07700900111"]') && /MISSED/.test(row.textContent) && /She's braver already/.test(row.textContent) && row.querySelector('a[href^="https://dashboard.stripe.com/payments/pi_abc123"]'));
+    const amy = [...p.d.querySelectorAll(".item")].find((x) => /Amy Jones/.test(x.textContent)); assert.ok(/MEDICAL/.test(amy.textContent) && /Asthma <b>inhaler<\/b>/.test(amy.textContent) && !amy.querySelector(".body b b"));
+    p.click(p.d.querySelector('[data-act="openregister"]')); await p.until(() => p.d.querySelector("table.reg"), "its register"); p.tab("overview"); await p.until(() => /Running now/.test(p.text()), "home");
   });
 
   await test("bookings: filters, search, and the contact buttons", async () => {
@@ -143,14 +157,14 @@ async function test(name, fn) {
 
   await test("clubs: closing a session asks first, and does nothing if you say no", async () => {
     const t = boot(); seed(t); const no = await open(t, false);
-    no.tab("clubs"); await no.until(() => /Add a new school/.test(no.text()), "clubs");
+    await no.school();
     no.click(no.d.querySelector('[data-act="setopen"][data-session="S2"]'));
     assert.ok(/Close booking for Session 2 at Cottingley/.test(no.w.__confirms[0]), no.w.__confirms[0]);
     await sleep(30);
     assert.strictEqual(t.sheets.Clubs.rows[2][14], "yes");
 
     const t2 = boot(); seed(t2); const yes = await open(t2, true);
-    yes.tab("clubs"); await yes.until(() => /Add a new school/.test(yes.text()), "clubs");
+    await yes.school();
     yes.click(yes.d.querySelector('[data-act="setopen"][data-session="S2"]'));
     await yes.until(() => /Closed: Session 2 at Cottingley/.test(yes.text()), "the confirmation");
     assert.strictEqual(t2.sheets.Clubs.rows[2][14], "no");
@@ -160,8 +174,7 @@ async function test(name, fn) {
 
   await test("clubs: adding a new club end to end, and a mistake keeps what was typed", async () => {
     const t = boot(); seed(t); const p = await open(t);
-    p.tab("clubs"); await p.until(() => /Add a new school/.test(p.text()), "clubs");
-    p.click(p.d.querySelector('[data-act="newclub"]'));
+    p.click(p.d.querySelector('[data-act="newclub"]')); await p.until(() => p.d.getElementById("f-clubName"), "the form");
     p.type(p.d.getElementById("f-clubName"), "Poplar Street");
     p.type(p.d.getElementById("f-venue"), "Poplar Street Primary School");
     p.type(p.d.getElementById("f-address"), "Poplar Street, Audenshaw M34 5AB (in the hall)");
@@ -195,11 +208,11 @@ async function test(name, fn) {
     assert.strictEqual(t.sheets.Clubs.rows.length, 4);
     assert.strictEqual(t.sheets.Clubs.rows[3][14], "no");
     p.click(p.d.querySelector('[data-act="backtoclubs"]'));
-    await p.until(() => /Poplar Street Primary School/.test(p.text()), "the new club in the list");
+    await p.until(() => /Ready to open \(1\)/.test(p.text()) && /Poplar Street/.test(p.text()), "the new club on the home screen");
   });
 
   await test("new school: copying another school's sessions, and details only Phil sees", async () => {
-    const t = boot(); seed(t); const p = await open(t); p.tab("clubs"); await p.until(() => p.d.querySelector('[data-act="newclub"]'), "schools");
+    const t = boot(); seed(t); const p = await open(t); 
     p.click(p.d.querySelector('[data-act="newclub"]')); await p.until(() => p.d.getElementById("copyfrom"), "the form");
     p.type(p.d.getElementById("d-contactName"), "Mr Cow"); p.type(p.d.getElementById("copyfrom"), "cot-2027-1");
     assert.strictEqual(p.d.querySelectorAll('[data-k="time"]').length, 2, "both sessions copied"); assert.strictEqual(p.d.getElementById("f-price").value, "8");
@@ -212,14 +225,14 @@ async function test(name, fn) {
     assert.deepStrictEqual(t.sheets["School details"].rows[1].slice(1, 6), ["Mr Cow", "", "", "", "Outdoors, indoors if wet"]);
   });
   await test("next block: everything is filled in, dates included, so it's check, confirm, done", async () => {
-    const t = boot(); seed(t); const p = await open(t); p.tab("clubs"); await p.until(() => p.d.querySelector('[data-act="nextblock"]'), "schools");
-    p.click(p.d.querySelector('[data-act="nextblock"]')); assert.strictEqual(p.d.getElementById("f-clubName").value, "Cottingley"); assert.strictEqual(p.d.getElementById("f-dates").value, "2027-02-22, 2027-03-01, 2027-03-08, 2027-03-15, 2027-03-22");
+    const t = boot(); seed(t); const p = await open(t); await p.school();
+    p.click(p.d.querySelector('[data-act="nextblock"]')); await p.until(() => p.d.getElementById("f-clubName"), "the form"); assert.strictEqual(p.d.getElementById("f-clubName").value, "Cottingley"); assert.strictEqual(p.d.getElementById("f-dates").value, "2027-02-22, 2027-03-01, 2027-03-08, 2027-03-15, 2027-03-22");
     p.click(p.d.querySelector('[data-act="checkform"]')); assert.ok(/It will be OPEN for booking straight away/.test(p.text())); p.click(p.d.querySelector('[data-act="saveclub"]'));
     await p.until(() => /School added/.test(p.text()), "the success screen"); assert.strictEqual(t.sheets.Clubs.rows.length, 5); assert.ok(t.sheets.Clubs.rows.slice(3).every((r) => r[14] === "yes" && r[0] !== "cot-2027-1"));
   });
   await test("school details can be changed later", async () => {
-    const t = boot(); seed(t); const p = await open(t); p.tab("clubs"); await p.until(() => p.d.querySelector('[data-act="editdetails"]'), "schools");
-    p.click(p.d.querySelector('[data-act="editdetails"]')); assert.strictEqual(p.d.getElementById("d-coachEmail").value, "coach@example.com");
+    const t = boot(); seed(t); const p = await open(t); await p.school();
+    p.click(p.d.querySelector('[data-act="editdetails"]')); await p.until(() => p.d.getElementById("d-coachEmail"), "the form"); assert.strictEqual(p.d.getElementById("d-coachEmail").value, "coach@example.com");
     p.type(p.d.getElementById("d-coachEmail"), "kate@example.com"); p.type(p.d.getElementById("d-contactPhone"), "01274 000000"); p.click(p.d.querySelector('[data-act="savedetails"]'));
     await p.until(() => /Only you see this/.test(p.text()) && p.d.querySelector('a[href="tel:01274000000"]'), "the saved details"); assert.strictEqual(t.sheets.Clubs.rows[2][15], "kate@example.com");
   });
@@ -252,7 +265,7 @@ async function test(name, fn) {
   const soon = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
   const withMail = (t) => { t.sheets.Settings.rows.push(["Parents' email (replies go here)", "club@example.com"]); t.sheets.Clubs.rows.slice(1).forEach((r) => { r[5] = [soon(2), soon(9), soon(16)].join(", "); }); return t; };
   await test("cancelling a session, then telling the parents in the words of the booking terms", async () => {
-    const t = withMail(boot()); seed(t); withMail(t); const p = await open(t); p.tab("clubs"); await p.until(() => p.d.querySelector('[data-act="dates"]'), "schools"); p.click(p.d.querySelector('[data-act="dates"]')); await p.until(() => p.d.getElementById("f-from"), "dates");
+    const t = withMail(boot()); seed(t); withMail(t); const p = await open(t); await p.school(); p.click(p.d.querySelector('[data-act="dates"]')); await p.until(() => p.d.getElementById("f-from"), "dates");
     p.click(p.d.querySelector('[data-act="canceldate"]')); assert.ok(/Choose which session first/.test(p.text())); p.type(p.d.getElementById("f-from"), soon(9)); p.click(p.d.querySelector('[data-act="canceldate"]')); await p.until(() => p.d.getElementById("f-message"), "the message");
     assert.ok(!t.sheets.Clubs.rows[1][5].includes(soon(9))); assert.strictEqual(t.state.sent.length, 0, "nobody is told until he presses send"); assert.ok(/extra session at the end of the block, or a refund for that session \(£8, or £7/.test(p.d.getElementById("f-message").value));
     p.click(p.d.querySelector('[data-act="testmessage"]')); await p.until(() => /Parents haven't had it yet/.test(p.text()), "the test"); assert.strictEqual(t.state.sent.length, 1);
@@ -263,12 +276,12 @@ async function test(name, fn) {
     p.click(p.d.querySelector('[data-act="movechild"][data-id="FW-A"]')); await p.until(() => p.d.getElementById("f-message"), "the message"); assert.ok(/Ella Smith is now in Session 2/.test(p.text())); p.click(p.d.querySelector('[data-act="sendmessage"]')); await p.until(() => /Sent: 1 email\./.test(p.text()), "sent"); assert.deepStrictEqual(t.state.sent.map((m) => m.to), ["alice@example.com"]);
   });
   await test("possible hosts: add one, mark it agreed, and its details fill in the new school form", async () => {
-    const t = boot(); seed(t); withMail(t); const p = await open(t); p.tab("clubs"); await p.until(() => p.d.querySelector('[data-act="showhosts"]'), "schools"); p.click(p.d.querySelector('[data-act="showhosts"]')); p.click(p.d.querySelector('[data-act="addhost"]'));
-    p.type(p.d.getElementById("f-school"), "Westgate Primary"); p.type(p.d.getElementById("f-town"), "Otley"); p.type(p.d.getElementById("f-contactName"), "Mrs Example"); p.type(p.d.getElementById("f-stage"), "Agreed"); p.click(p.d.querySelector('[data-act="savehost"]')); await p.until(() => p.d.querySelector('[data-act="hosttoclub"]'), "the list");
-    p.click(p.d.querySelector('[data-act="hosttoclub"]')); assert.strictEqual(p.d.getElementById("f-clubName").value, "Westgate Primary"); assert.strictEqual(p.d.getElementById("d-contactName").value, "Mrs Example");
+    const t = boot(); seed(t); withMail(t); const p = await open(t); p.click(p.d.querySelector('[data-act="addhost"]')); await p.until(() => p.d.getElementById("f-school"), "the form");
+    p.type(p.d.getElementById("f-school"), "Westgate Primary"); p.type(p.d.getElementById("f-town"), "Otley"); p.type(p.d.getElementById("f-contactName"), "Mrs Example"); p.type(p.d.getElementById("f-stage"), "Agreed"); p.click(p.d.querySelector('[data-act="savehost"]')); await p.until(() => p.d.querySelector('[data-act="edithost"]'), "the list"); assert.ok(p.text().indexOf("Westgate Primary") < p.text().indexOf("Talking to"), "agreed, so it's ready to open");
+    p.click(p.d.querySelector('[data-act="edithost"]')); await p.until(() => p.d.querySelector('[data-act="hosttoclub"]'), "the school"); p.click(p.d.querySelector('[data-act="hosttoclub"]')); await p.until(() => p.d.getElementById("f-clubName"), "the new school form"); assert.strictEqual(p.d.getElementById("f-clubName").value, "Westgate Primary"); assert.strictEqual(p.d.getElementById("d-contactName").value, "Mrs Example");
   });
   await test("correcting times and prices", async () => {
-    const t = boot(); seed(t); withMail(t); const p = await open(t); p.tab("clubs"); await p.until(() => p.d.querySelector('[data-act="editclub"]'), "schools"); p.click(p.d.querySelector('[data-act="editclub"]')); await p.until(() => p.d.getElementById("f-price"), "the form");
+    const t = boot(); seed(t); withMail(t); const p = await open(t); await p.school(); p.click(p.d.querySelector('[data-act="editclub"]')); await p.until(() => p.d.getElementById("f-price"), "the form");
     assert.ok(!p.d.querySelector('[data-act="rmsession"]')); p.type(p.d.querySelector('[data-k="time"]'), "3.20–4pm"); p.type(p.d.querySelectorAll('[data-k="places"]')[1], "12"); p.click(p.d.querySelector('[data-act="saveedit"]')); await p.until(() => /Saved\./.test(p.text()), "saved"); assert.strictEqual(t.sheets.Clubs.rows[1][8], "3.20–4pm"); assert.strictEqual(t.sheets.Clubs.rows[2][11], 12);
   });
   await test("asking the school is one tap once the emails are set up, and the email has the answer button", async () => {
@@ -284,13 +297,13 @@ async function test(name, fn) {
     p = await open(check(quiet(), new Date(Date.now() - 5 * 36e5), [])); assert.ok(/automatic checks have stopped/.test(p.text()) && !/Nothing needs you/.test(p.text())); p = await open(quiet()); assert.ok(/haven't been set up yet/.test(p.text()));
   });
   await test("cancelling a session tells the school too, in its own words", async () => {
-    const t = boot(); seed(t); withMail(t); t.api("api_saveDetails", "cot-2027-1", { contactName: "Mrs Head", contactEmail: "head@example.com" }); const p = await open(t); p.tab("clubs"); await p.until(() => p.d.querySelector('[data-act="dates"]'), "schools"); p.click(p.d.querySelector('[data-act="dates"]')); await p.until(() => p.d.getElementById("f-from"), "dates");
+    const t = boot(); seed(t); withMail(t); t.api("api_saveDetails", "cot-2027-1", { contactName: "Mrs Head", contactEmail: "head@example.com" }); const p = await open(t); await p.school(); p.click(p.d.querySelector('[data-act="dates"]')); await p.until(() => p.d.getElementById("f-from"), "dates");
     p.type(p.d.getElementById("f-from"), soon(9)); p.click(p.d.querySelector('[data-act="canceldate"]')); await p.until(() => p.d.getElementById("f-message"), "the message"); p.click(p.d.querySelector('[data-act="sendmessage"]')); await p.until(() => /Sent: 5 emails/.test(p.text()), "sent");
     const m = t.state.sent.find((x) => x.to === "head@example.com"); assert.ok(/There's no Freewheelerz at Cottingley/.test(m.htmlBody) && /let the parents and the coach know/.test(m.htmlBody) && !/refund/.test(m.htmlBody));
   });
   await test("tapping quickly between tabs shows the last one, with no error", async () => {
     const t = boot(); seed(t); const p = await open(t);
-    for (const n of ["clubs", "feedback", "registers", "overview", "bookings"]) p.tab(n);
+    for (const n of ["feedback", "registers", "overview", "bookings"]) p.tab(n);
     await sleep(200); assert.ok(p.d.getElementById("q"), p.text().slice(0, 200)); assert.ok(!p.d.querySelector(".banner.err"));
   });
 

@@ -19,8 +19,8 @@ var SHEET_ID = "1XjNM_hzAm9aJA5EVox-aH2Sohfow6nhSncJImuUabc0";
 var TAB = { clubs: "Clubs", bookings: "Bookings", children: "Children", settings: "Settings", log: "Log",
   details: "School details", reports: "Coach reports", parents: "Parent feedback", messages: "Messages sent", hosts: "Possible hosts", checks: "Checks" };
 var MESSAGE_HEADERS = ["ID", "Sent", "Club ID", "To", "Subject", "Message", "Emails"];
-var HOST_HEADERS = ["ID", "School", "Town or postcode", "Contact name", "Contact email", "Contact phone", "Coach nearby", "Stage", "Next step on", "Notes", "Updated"];
-var STAGES = ["To contact", "Contacted", "Interested", "Agreed", "Said no"];
+var HOST_HEADERS = ["ID", "School", "Town or postcode", "Contact name", "Contact email", "Contact phone", "Coach nearby", "Stage", "Next step on", "Notes", "Updated", "Hoped-for start"];
+var STAGES = ["To contact", "Contacted", "Interested", "Agreed", "Said no", "Set up"]; // "Set up" once it has a club of its own
 var REPLY_TO = "Parents' email (replies go here)"; // the Freewheelerz inbox
 var TZ = "Europe/London";
 var SITE = "https://proridecoaching.co.uk";
@@ -177,14 +177,14 @@ function overviewRead_() {
   var byId = {};
   bookings.forEach(function (b) { byId[b["Booking ID"]] = b; });
 
-  var booked = {}, held = {}, money = {};
+  var booked = {}, held = {}, money = {}, real = {};
   children.forEach(function (c) {
     var b = byId[c["Booking ID"]];
     if (!b) return;
     var status = b["Status"], key = c["Club ID"] + "|" + c["Session ID"];
     if (status === "PAID" || status === "PART REFUNDED") {
       booked[key] = (booked[key] || 0) + 1;
-      if (b["Mode"] === "live") money[key] = (money[key] || 0) + num_(c["Price (£)"]);
+      if (b["Mode"] === "live") { money[key] = (money[key] || 0) + num_(c["Price (£)"]); real[key] = (real[key] || 0) + 1; }
     } else if (status === "HELD" && new Date(b["Hold expires"]) > now) {
       held[key] = (held[key] || 0) + 1;
     }
@@ -212,7 +212,7 @@ function overviewRead_() {
         var key = s.clubId + "|" + s.sessionId;
         var b = booked[key] || 0, h = held[key] || 0;
         return { sessionId: s.sessionId, name: s.sessionName, time: s.time, ages: s.ages, places: s.places,
-          booked: b, held: h, left: Math.max(0, s.places - b - h), open: s.open, money: pounds_(money[key] || 0) };
+          booked: b, children: real[key] || 0, held: h, left: Math.max(0, s.places - b - h), open: s.open, money: pounds_(money[key] || 0) };
       })
     };
   });
@@ -240,21 +240,22 @@ function overviewRead_() {
   return { ok: true, user: me, now: stamp_(now),
     totals: { paidBookings: paidBookings, children: liveChildren, taken: pounds_(taken), refunded: pounds_(refunded),
       net: pounds_(taken - refunded), testBookings: test.length },
-    lookAt: toLookAt_(), health: health_(), nextBlocks: nextBlocks_(), hostsDue: hostsDue_(), clubs: clubs, recent: recent };
+    lookAt: toLookAt_(), health: health_(), nextBlocks: nextBlocks_(), hostsDue: hostsDue_(), hosts: hosts_(), clubs: clubs, recent: recent };
 }
 
 // ---------------------------------------------------------------------------
 // Bookings
 // ---------------------------------------------------------------------------
 
-function api_bookings() { return reading_(bookingsRead_); }
-function bookingsRead_() {
+function api_bookings() { return reading_(function () { return bookingsRead_(""); }); }
+function bookingsRead_(onlyClub) {
   requireAdmin_();
   var kidsBy = {};
   rows_(TAB.children).forEach(function (c) {
     var id = c["Booking ID"];
     (kidsBy[id] = kidsBy[id] || []).push({
-      child: str_(c["Child"]), name: (str_(c["First name"]) + " " + str_(c["Surname"])).trim(), dob: str_(c["Date of birth"]),
+      // First name and initial: how the coach's report lists anyone who didn't come.
+      label: str_(c["First name"]) + (str_(c["Surname"]) ? " " + str_(c["Surname"]).charAt(0).toUpperCase() : ""), child: str_(c["Child"]), name: (str_(c["First name"]) + " " + str_(c["Surname"])).trim(), dob: str_(c["Date of birth"]),
       school: str_(c["School"]), year: str_(c["Year group"]), needs: str_(c["Medical / additional needs"]),
       tall: str_(c["Tall for age?"]), photos: str_(c["Photo permission"]), price: num_(c["Price (£)"]),
       sessionId: str_(c["Session ID"]), status: str_(c["Status"])
@@ -263,8 +264,8 @@ function bookingsRead_() {
   var clubName = {}, sessionName = {}, taken = taken_(), sessions = {};
   clubRows_().forEach(function (s) { (sessions[s.clubId] = sessions[s.clubId] || []).push(s); clubName[s.clubId] = s.clubName; sessionName[s.clubId + "|" + s.sessionId] = s.sessionName + ", " + s.time; });
 
-  var list = rows_(TAB.bookings).filter(function (b) { return b["Booking ID"]; })
-    .sort(function (a, z) { return new Date(z["Created"]) - new Date(a["Created"]); }).slice(0, 500)
+  var list = rows_(TAB.bookings).filter(function (b) { return b["Booking ID"] && (!onlyClub || str_(b["Club ID"]) === onlyClub); })
+    .sort(function (a, z) { return new Date(z["Created"]) - new Date(a["Created"]); }).slice(0, onlyClub ? 5000 : 500)
     .map(function (b) {
       var club = str_(b["Club ID"]);
       var kids = (kidsBy[b["Booking ID"]] || []).map(function (k) {
@@ -284,6 +285,21 @@ function bookingsRead_() {
       };
     });
   return { ok: true, bookings: list };
+}
+
+// ---------------------------------------------------------------------------
+// One school: who's coming, the money and the feedback, all on one page
+// ---------------------------------------------------------------------------
+
+function api_school(clubId) { return reading_(function () { return schoolRead_(String(clubId || "")); }); }
+function schoolRead_(clubId) {
+  requireAdmin_();
+  var mine = function (x) { return x.clubId === clubId; };
+  var club = clubsRead_().clubs.filter(mine)[0];
+  if (!club) throw new Error("That school isn't in the list any more. Press Refresh.");
+  var home = overviewRead_(), said = feedbackRead_(); // the same figures as the home screen and the Feedback tab
+  return { ok: true, today: isoToday_(), club: club, figures: home.clubs.filter(mine)[0], next: home.nextBlocks.filter(mine)[0] || null, names: home.clubs.map(function (c) { return c.name; }),
+    bookings: bookingsRead_(clubId).bookings, reports: said.reports.filter(mine), parents: said.parents.filter(mine), missing: said.missing.filter(mine) };
 }
 
 // ---------------------------------------------------------------------------
@@ -489,12 +505,12 @@ function api_editClub(clubId, f) {
 function hosts_() {
   return rows_(TAB.hosts).filter(function (r) { return r["ID"]; }).map(function (r) {
     return { id: str_(r["ID"]), school: str_(r["School"]), town: str_(r["Town or postcode"]), contactName: str_(r["Contact name"]), contactEmail: str_(r["Contact email"]),
-      contactPhone: str_(r["Contact phone"]), coach: str_(r["Coach nearby"]), stage: str_(r["Stage"]), nextOn: str_(r["Next step on"]), notes: str_(r["Notes"]), _row: r._row };
+      contactPhone: str_(r["Contact phone"]), coach: str_(r["Coach nearby"]), stage: str_(r["Stage"]), nextOn: str_(r["Next step on"]), notes: str_(r["Notes"]), start: str_(r["Hoped-for start"]), _row: r._row };
   });
 }
 function hostsDue_() {
   var today = isoToday_();
-  return hosts_().filter(function (h) { return h.nextOn && h.nextOn <= today && h.stage !== "Said no"; }).map(function (h) { return { id: h.id, school: h.school, stage: h.stage, nextOn: h.nextOn }; });
+  return hosts_().filter(function (h) { return h.nextOn && h.nextOn <= today && h.stage !== "Said no" && h.stage !== "Set up"; }).map(function (h) { return { id: h.id, school: h.school, stage: h.stage, nextOn: h.nextOn }; });
 }
 function api_saveHost(h) {
   var me = requireAdmin_();
@@ -509,10 +525,10 @@ function api_saveHost(h) {
     if (h.id && !old) throw new Error("That school isn't on the list any more. Press Refresh.");
     if (!old && all.some(function (x) { return x.school.toLowerCase() === school.replace(/^'/, "").toLowerCase(); })) throw new Error(school + " is already on the list.");
     var id = old ? old.id : "H" + (1 + all.reduce(function (n, x) { return Math.max(n, Number(x.id.slice(1)) || 0); }, 0));
-    var row = [id, school, cell_(h.town, 60), cell_(h.contactName, 80), cell_(email, 120), cell_(h.contactPhone, 30), cell_(h.coach, 60), stage, nextOn, cell_(h.notes, 1000), new Date()];
+    var row = [id, school, cell_(h.town, 60), cell_(h.contactName, 80), cell_(email, 120), cell_(h.contactPhone, 30), cell_(h.coach, 60), stage, nextOn, cell_(h.notes, 1000), new Date(), cell_(h.start, 60)];
     if (!old) newRow_(TAB.hosts, HOST_HEADERS, HOST_HEADERS.map(function () { return ""; }).fill(id, 0, 1));
     var sh = ss_().getSheetByName(TAB.hosts), at = old ? old._row : sh.getLastRow();
-    sh.getRange(at, 1, 1, 10).setNumberFormat("@"); // so the Sheet can't change phone numbers or dates
+    sh.getRange(at, 1, 1, 10).setNumberFormat("@"); sh.getRange(at, 12).setNumberFormat("@"); // so the Sheet can't change phone numbers or dates
     sh.getRange(at, 1, 1, row.length).setValues([row]);
     log_("admin: possible host " + (old ? "changed" : "added"), id + " by " + me);
     return { ok: true, id: id };
@@ -632,7 +648,7 @@ function api_askSchool(clubId, subject, message) {
   if (!key || !url || !reply) throw new Error("The automatic emails haven't been set up yet. Use Copy the email instead.");
   if (text.length < 20 || title.length < 3) throw new Error("The email is empty.");
   var d = details_()[clubId];
-  if (!d || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.contactEmail)) throw new Error("Add the school contact's email first, under Contact, notes on the Schools tab.");
+  if (!d || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.contactEmail)) throw new Error("Add the school contact's email first, under Contact, notes on the school's page.");
   if (d.next === "Emailed" && d.nextOn === isoToday_()) return { ok: true, already: true };
   var link = url + "?h=" + encodeURIComponent(clubId) + "&k=" + feedbackToken_("school|" + clubId, key), parts = text.split("[button]");
   var html = function (t) { return t.trim().split(/\n{2,}/).filter(Boolean).map(function (p) { return "<p>" + esc_(p).replace(/\n/g, "<br>") + "</p>"; }).join(""); };
@@ -687,7 +703,7 @@ function feedbackRead_() {
       key: str_(r["Club ID"]) + "|" + str_(r["Date"]), look: reportNeedsLook_(r), dealt: yes_(r["Dealt with"]) };
   }).sort(function (a, z) { return a.date < z.date ? 1 : a.date > z.date ? -1 : 0; });
   var parents = rows_(TAB.parents).filter(function (r) { return r["Booking ID"]; }).map(function (r) {
-    return { club: str_(r["Club"]), parent: str_(r["Parent"]), ref: str_(r["Booking ID"]), which: str_(r["When"]), date: str_(r["Session date"]), answer: str_(r["Answer"]),
+    return { clubId: str_(r["Club ID"]), club: str_(r["Club"]), parent: str_(r["Parent"]), ref: str_(r["Booking ID"]), which: str_(r["When"]), date: str_(r["Session date"]), answer: str_(r["Answer"]),
       again: str_(r["Book again"]), comment: str_(r["Comment"]), contact: yes_(r["Please get in touch"]), quote: yes_(r["OK to quote"]), sent: stamp_(r["Sent"]),
       key: str_(r["Booking ID"]) + "|" + str_(r["Session date"]), look: parentNeedsLook_(r), dealt: yes_(r["Dealt with"]) };
   }).sort(function (a, z) { return a.sent < z.sent ? 1 : -1; });
@@ -878,6 +894,8 @@ function api_newClub(f) {
     sh.getRange(first, 1, rows.length, 11).setNumberFormat("@");
     sh.getRange(first, 1, rows.length, CLUB_HEADERS.length).setValues(rows);
     writeDetails_(c.clubId, details);
+    var host = f && f.hostId ? hosts_().filter(function (x) { return x.id === f.hostId; })[0] : null;
+    if (host) ss_().getSheetByName(TAB.hosts).getRange(host._row, HOST_HEADERS.indexOf("Stage") + 1).setValue("Set up"); // it's a club now, so it leaves the list
     log_("admin: new club", c.clubId + " (" + c.clubName + ", " + rows.length + " sessions, " + (c.open ? "open" : "closed") + ") by " + me);
     return { ok: true, clubId: c.clubId, slug: c.slug, sessions: rows.length, open: c.open };
   } finally {

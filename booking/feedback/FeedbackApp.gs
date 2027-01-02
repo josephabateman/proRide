@@ -618,17 +618,17 @@ function problems_(today, hour) {
       var id = str_(r["Club ID"]), name = str_(r["Club name"]) || id, key = id + "|" + str_(r["Session ID"]);
       if (!id) return;
       var dates = str_(r["Session dates (YYYY-MM-DD, comma separated)"]).split(",").map(function (d) { return d.trim(); }).filter(Boolean), good = dates.filter(function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d); });
-      if (!good.length || good.length !== dates.length) add(true, name + " has a missing or mistyped date.", "Until it's right, reminders and registers for that date won't go. Correct it on the Schools tab.");
-      if (good.length && good.slice().sort().pop() < today) { if (yes_(r["Open for booking (yes/no)"])) add(true, name + " has finished but is still open for booking.", "Close it on the Schools tab so nobody pays for it."); return; }
+      if (!good.length || good.length !== dates.length) add(true, name + " has a missing or mistyped date.", "Until it's right, reminders and registers for that date won't go. Correct it on the school's page.");
+      if (good.length && good.slice().sort().pop() < today) { if (yes_(r["Open for booking (yes/no)"])) add(true, name + " has finished but is still open for booking.", "Close it on the school's page so nobody pays for it."); return; }
       if (seen[key]) add(true, name + " has two sessions with the same ID.", "Tell Claude: two Freewheelerz sessions share an ID."); seen[key] = true;
-      if (!(Number(r["Places"]) > 0) || !(Number(r["Price per session (£)"]) > 0)) add(true, name + " " + str_(r["Session name"]) + " has no places or price.", "Correct it on the Schools tab, under Times, prices.");
+      if (!(Number(r["Places"]) > 0) || !(Number(r["Price per session (£)"]) > 0)) add(true, name + " " + str_(r["Session name"]) + " has no places or price.", "Correct it on the school's page, under Times, prices.");
       if (!/(\d{1,2})(?:[.:](\d{2}))?\s*(am|pm)?\s*$/i.test(str_(r["Time"]))) add(false, name + " " + str_(r["Session name"]) + " has a time the app can't read: " + str_(r["Time"]) + ".", "Write it like 3.30–4.10pm.");
     });
     all.forEach(function (c) {
       var first = c.dates[0], last = c.dates[c.dates.length - 1];
       if (last < today || first > addDays_(today, 14)) return;
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c.coachEmail)) add(true, c.name + " has no coach's email.", "The register can't be sent. Add it on the Schools tab, under Contact, notes.");
-      if (!c.contactEmail) add(false, c.name + " has no school contact email.", "The school won't be told about the start or any changes. Add it on the Schools tab, under Contact, notes.");
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c.coachEmail)) add(true, c.name + " has no coach's email.", "The register can't be sent. Add it on the school's page, under Contact, notes.");
+      if (!c.contactEmail) add(false, c.name + " has no school contact email.", "The school won't be told about the start or any changes. Add it on the school's page, under Contact, notes.");
     });
   });
   part("emails", function () {
@@ -641,7 +641,7 @@ function problems_(today, hour) {
     if (yes_(setting_(S_REMIND)) && hour >= 12) all.forEach(function (c) {
       if (c.dates.indexOf(tomorrow) < 0) return;
       var missing = paid.filter(function (b) { return str_(b["Club ID"]) === c.clubId && hoursSince(b["Paid at"] || b["Created"]) > 48 && !sent["reminder " + tomorrow + " " + str_(b["Booking ID"])]; });
-      if (missing.length) add(true, missing.length + (missing.length === 1 ? " parent hasn't" : " parents haven't") + " had a reminder for tomorrow's session at " + c.name + ".", "Use Message parents on the Schools tab to remind them.");
+      if (missing.length) add(true, missing.length + (missing.length === 1 ? " parent hasn't" : " parents haven't") + " had a reminder for tomorrow's session at " + c.name + ".", "Use Message parents on the school's page to remind them.");
     });
     var log = rows_(TAB.log).slice(-400);
     if (hour >= 9) all.forEach(function (c) {
@@ -663,7 +663,7 @@ function problems_(today, hour) {
     var have = {};
     rows_(TAB.reports).forEach(function (r) { have[str_(r["Club ID"]) + "|" + str_(r["Date"])] = true; });
     all.forEach(function (c) { c.dates.forEach(function (d) {
-      if (d <= addDays_(today, -2) && d >= addDays_(today, -REPORT_DAYS) && !have[c.clubId + "|" + d]) add(false, "No coach report yet for " + c.name + " on " + niceDate_(d) + ".", "Copy the coach's link from the Feedback tab and send it to " + (c.coachName || "them") + ".");
+      if (d <= addDays_(today, -3) && d >= addDays_(today, -REPORT_DAYS) && !have[c.clubId + "|" + d]) add(false, "No coach report yet for " + c.name + " on " + niceDate_(d) + ".", "Copy the coach's link from the Feedback tab and send it to " + (c.coachName || "them") + ".");
     }); });
   });
   if (hour % 3 === 0) part("booking page", function () {
